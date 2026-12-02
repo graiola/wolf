@@ -17,7 +17,7 @@ retirement is recorded in the reviewed branch-maintenance manifest.
 | `wolf_msgs` | ROS 2 controller and planner interfaces |
 | `wolf_planner` | Embedded SQP/MPC solver and default/adaptive locomotion planners |
 | `wolf_descriptions` | Spot, Go1 and Vision60 models, shared sensors and simulation bringup |
-| `setup` | Reproducible source acquisition, dependency installation and builds |
+| `setup` | Builds and runs the compiled ROS 2 Docker images |
 
 The submodule commits select one coordinated source combination. The standalone
 planner manifest and Tactix's source lock are separate consumers of those same
@@ -28,17 +28,30 @@ repositories; do not import two copies into one colcon workspace.
 ```bash
 git clone https://github.com/graiola/wolf-setup.git
 cd wolf-setup
-./install.sh --workspace "$HOME/wolf_ws"
-source "$HOME/wolf_ws/install/setup.bash"
-ros2 launch spot_description controller.launch.xml
+./install.sh
+./run_docker.sh --gui -- ros2 launch vision60_description controller.launch.xml
 ```
 
-Follow [`setup/README.md`](setup/README.md) to install and build the selected
-ROS 2 packages. The normal setup builds the controller and MPC planner together
-in one workspace, acquiring this repository and its coordinated submodules under
-`<workspace>/src/wolf`. There is no separate planner checkout or workspace to
-prepare. Source that workspace's `install/setup.bash`, then use the robot-owned
-launch once.
+Follow [`setup/README.md`](setup/README.md) to build the `wolf-app:jazzy` image.
+Docker images containing compiled code are the deployment artifact. `install.sh`
+delegates to the Docker builder; WoLF does not distribute Debian packages or
+install a ROS workspace on the host. Standard Ubuntu and ROS packages remain
+dependencies installed while constructing the image.
+
+The build compiles the controller and MPC planner together from this repository
+and its coordinated submodules. Its final stage contains installed packages,
+the numerical prefix and licenses, without the source workspace or build tree.
+The entrypoint loads the installed ROS 2 environment; startup does not compile
+the workspace. The planner retains a native compiler and writable cache for
+model-specific derivative generation. Use `--gui` with the Linux X11 setup
+documented in setup's README, or omit it for non-graphical commands.
+
+For reproducible release inputs, use setup's `--source` option with a clean
+standalone clone checked out at the intended commit and all recursive submodules
+initialized. The image records its actual source revisions in
+`/usr/share/wolf/source-revisions.json`. The convenience branch build resolves
+its source when building; it is not an immutable release selection. Setup also
+documents prepared dependency images and caches for offline image builds.
 
 Spot, Go1 and Vision60 use the same description layout and launch entrypoint:
 `ros2 launch <robot>_description controller.launch.xml`. Shared sensor models,
@@ -51,7 +64,7 @@ clock. After explicit operator stand-up, the planner can request guarded MPC
 adoption once the controller and reference stream are ready. Setup and launch
 commands never implicitly stand up a robot or activate real hardware.
 
-Use setup's `--controller-only` for a minimal installation and
+Use setup's `--controller-only` to build a smaller image and
 `launch_planner:=false` for its robot launch. `planner_autostart:=false` keeps
 both components running while leaving MPC mode selection to the operator.
 The controller is loaded through the standard ros2_control controller manager;
@@ -89,8 +102,9 @@ other robots in the `wolf_planner` package's `config/robots/vision60` directory.
 There is no separate Vision60 checkout or robot-specific Python launch/export stack.
 
 Tactix's native Nav2 source manifest selects this coordinated repository below
-`source/nav2/wolf`. The pinned submodules supply one controller, planner and
-description graph; do not install another copy of those packages beside it.
+`source/nav2/wolf`. Its provider image compiles the pinned controller, planner
+and description graph and delivers their installed packages. Do not install
+another copy of those packages beside it.
 Tactix continues to own world/spawn/bridge lifecycle and command authority.
 The controller arbitrates navigation, direct control and stop before sending
 the selected command to the planner.
