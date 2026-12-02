@@ -16,7 +16,7 @@ retirement is recorded in the reviewed branch-maintenance manifest.
 | `wolf_estimation` | State estimation used by the controller |
 | `wolf_msgs` | ROS 2 controller and planner interfaces |
 | `wolf_planner` | Embedded SQP/MPC solver and default/adaptive locomotion planners |
-| `wolf_descriptions` | ROS 2 robot assets and standalone simulation bringup |
+| `wolf_descriptions` | Spot, Go1 and Vision60 models, shared sensors and simulation bringup |
 | `setup` | Reproducible source acquisition, dependency installation and builds |
 
 The submodule commits select one coordinated source combination. The standalone
@@ -39,6 +39,12 @@ in one workspace, acquiring this repository and its coordinated submodules under
 `<workspace>/src/wolf`. There is no separate planner checkout or workspace to
 prepare. Source that workspace's `install/setup.bash`, then use the robot-owned
 launch once.
+
+Spot, Go1 and Vision60 use the same description layout and launch entrypoint:
+`ros2 launch <robot>_description controller.launch.xml`. Shared sensor models,
+simulation extensions and physical-model preparation live in
+`sensors_description` and `wolf_description_utils`; robot packages keep their
+geometry, mounts, joint/contact mappings and controller parameters.
 
 The robot launch starts both components with the same model, namespace and
 clock. After explicit operator stand-up, the planner can request guarded MPC
@@ -77,11 +83,17 @@ send commands through Edge and the Nav2 provider. Collision monitors feed the
 WoLF command arbiter, which supplies the selected motion to MPC and the
 whole-body controller, and ros2_control owns the robot interfaces.
 
-The robot-owned `vision60_description` package supplies the physical model,
-controller parameters and planner configuration. It is acquired by Tactix's
-managed source graph, not duplicated in `wolf_descriptions`. The controller
-arbitrates navigation, direct control and stop before sending a selected command
-to the planner. The planner is not another Tactix provider or command authority.
+`wolf_descriptions/vision60_description` supplies Vision60's physical model,
+sensor mounts and controller parameters. Its MPC tuning lives alongside the
+other robots in the `wolf_planner` package's `config/robots/vision60` directory.
+There is no separate Vision60 checkout or robot-specific Python launch/export stack.
+
+Tactix's native Nav2 source manifest selects this coordinated repository below
+`source/nav2/wolf`. The pinned submodules supply one controller, planner and
+description graph; do not install another copy of those packages beside it.
+Tactix continues to own world/spawn/bridge lifecycle and command authority.
+The controller arbitrates navigation, direct control and stop before sending
+the selected command to the planner.
 
 Native numerical and source checks do not qualify physical locomotion. Use the
 exact coordinated source/configuration tuple for controller-manager, DDS,
