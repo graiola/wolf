@@ -1,3 +1,8 @@
+*.deb
+*.zip
+*.autosave
+*.~
+*.ddeb
 __pycache__/
 .pytest_cache/
 *.py[cod]

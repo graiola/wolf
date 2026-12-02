@@ -1,0 +1,310 @@
+{
+  "schema_version": "wolf.branch-retirement/v1",
+  "reviewed_on": "2026-12-02",
+  "scope": "Public WoLF historical branches only. Archive and deletion are planned operations; current modernization branches remain while runtime qualification is open.",
+  "repositories": [
+    {
+      "name": "wolf",
+      "remote": "https://github.com/graiola/wolf.git",
+      "integration_branch": "master",
+      "integration_commit": "59a644271d6da1859c69a3a16279d70c385b7724",
+      "branches": [
+        {
+          "name": "ros1-noetic",
+          "tip": "e6e57869587d4a0ad2b444964efc9245861f29c0",
+          "archive_tag": "archive/2026-12-02/ros1-noetic"
+        },
+        {
+          "name": "ros1-noetic-pub",
+          "tip": "74a25a15d0adf71b31da985cd30120828b531429",
+          "archive_tag": "archive/2026-12-02/ros1-noetic-pub"
+        },
+        {
+          "name": "ros2-humble",
+          "tip": "51e42f0ab6dc4e7bf3e3259abbb0310e054ca387",
+          "archive_tag": "archive/2026-12-02/ros2-humble"
+        },
+        {
+          "name": "ros2-humble-pub",
+          "tip": "b03d97179a3f3af0e78e736e399878136ec1b68f",
+          "archive_tag": "archive/2026-12-02/ros2-humble-pub"
+        },
+        {
+          "name": "ros2-jazzy",
+          "tip": "479da30819d4a7e0edbd87035355a659edccfda2",
+          "archive_tag": "archive/2026-12-02/ros2-jazzy"
+        },
+        {
+          "name": "runtime/vendor_refactoring-ros1",
+          "tip": "26f77975cefb5777e2b4e58fa3314524a1b184a5",
+          "archive_tag": "archive/2026-12-02/runtime/vendor_refactoring-ros1"
+        },
+        {
+          "name": "runtime/vendor_refactoring-ros2",
+          "tip": "4c743475ac80105463f265c8599337b215c7177f",
+          "archive_tag": "archive/2026-12-02/runtime/vendor_refactoring-ros2"
+        }
+      ]
+    },
+    {
+      "name": "wolf-setup",
+      "remote": "https://github.com/graiola/wolf-setup.git",
+      "integration_branch": "master",
+      "integration_commit": "8a034f31a87eb17b84813329d5cce0c428fb62f1",
+      "branches": [
+        {
+          "name": "feat/ros2-planner-workspace",
+          "tip": "895af2e3db1259d82fb8280f101254f25623feb1",
+          "archive_tag": "archive/2026-12-02/feat/ros2-planner-workspace"
+        }
+      ]
+    },
+    {
+      "name": "wolf_controller",
+      "remote": "https://github.com/graiola/wolf_controller.git",
+      "integration_branch": "master",
+      "integration_commit": "ff409fd46cd1126eb93442d8fce94ba49c9ad1c1",
+      "branches": [
+        {
+          "name": "feat/ros2-mpc-integration",
+          "tip": "eb741bab55cb3c6d13c17642510f401918adf8e4",
+          "archive_tag": "archive/2026-12-02/feat/ros2-mpc-integration"
+        },
+        {
+          "name": "ignition",
+          "tip": "bde1c16f55159b174e79bbab15a7fbe97a5a74e9",
+          "archive_tag": "archive/2026-12-02/ignition"
+        },
+        {
+          "name": "ros2-jazzy",
+          "tip": "03a8334a718d595e7b089723bd6597ea5c56edc3",
+          "archive_tag": "archive/2026-12-02/ros2-jazzy"
+        }
+      ]
+    },
+    {
+      "name": "wolf_controller_core",
+      "remote": "https://github.com/graiola/wolf_controller_core.git",
+      "integration_branch": "master",
+      "integration_commit": "ba7f779ac010a4cb8fb83e7842511d87246e70b1",
+      "branches": [
+        {
+          "name": "fix/mpc-world-force",
+          "tip": "2ee1abfde43a4c4270114d5b407661d0ddf02fc3",
+          "archive_tag": "archive/2026-12-02/fix/mpc-world-force"
+        },
+        {
+          "name": "terrain_estimator_2.0",
+          "tip": "0aa43ddba5e962a9c5ab6725366a22904ed18eb3",
+          "archive_tag": "archive/2026-12-02/terrain_estimator_2.0"
+        },
+        {
+          "name": "terrain_projection",
+          "tip": "bf20eeb353169d0ff432418672e4ba89ec78174d",
+          "archive_tag": "archive/2026-12-02/terrain_projection"
+        }
+      ]
+    },
+    {
+      "name": "wolf_controller_utils",
+      "remote": "https://github.com/graiola/wolf_controller_utils.git",
+      "integration_branch": "master",
+      "integration_commit": "de07b22ec1d4c0723dda7edd57590e7339f68ff0",
+      "branches": []
+    },
+    {
+      "name": "wolf_descriptions",
+      "remote": "https://github.com/graiola/wolf_descriptions.git",
+      "integration_branch": "master",
+      "integration_commit": "8903649ff3a8ffd587499878cb218e0dcde91b64",
+      "branches": [
+        {
+          "name": "3d_nav",
+          "tip": "f861c82e9024e0721a589ed15055a65ed7c13201",
+          "archive_tag": "archive/2026-12-02/3d_nav"
+        },
+        {
+          "name": "cartographer",
+          "tip": "a744152cbc26a7650e9860a8e580b0c44bf01c03",
+          "archive_tag": "archive/2026-12-02/cartographer"
+        },
+        {
+          "name": "fix_multi_controller_manager",
+          "tip": "3ec6008274412922785ed58852166505b4bc809d",
+          "archive_tag": "archive/2026-12-02/fix_multi_controller_manager"
+        },
+        {
+          "name": "go1_real",
+          "tip": "7f5d550dacb186e9c082cec462157854d34f47f2",
+          "archive_tag": "archive/2026-12-02/go1_real"
+        },
+        {
+          "name": "ignition",
+          "tip": "3e8e066f36b0dd6bbf2d067fbc00b60630222f12",
+          "archive_tag": "archive/2026-12-02/ignition"
+        },
+        {
+          "name": "move_base_flex",
+          "tip": "bb20fe92983576d5e6cb313df58fa21b0d562c57",
+          "archive_tag": "archive/2026-12-02/move_base_flex"
+        },
+        {
+          "name": "new_outdoor_dev",
+          "tip": "40dd972c71c4529258f01086dc2086a530c56563",
+          "archive_tag": "archive/2026-12-02/new_outdoor_dev"
+        },
+        {
+          "name": "nonholonomic",
+          "tip": "9d5b37b4f242b80f30c5d4b36d630ea19657ddf4",
+          "archive_tag": "archive/2026-12-02/nonholonomic"
+        },
+        {
+          "name": "planner",
+          "tip": "59d3512f11f3a5b648cb140d487929874e41bedd",
+          "archive_tag": "archive/2026-12-02/planner"
+        },
+        {
+          "name": "ros1-noetic",
+          "tip": "0737ff860b1bc94fa35842d8ca482ffc048ee5fa",
+          "archive_tag": "archive/2026-12-02/ros1-noetic"
+        },
+        {
+          "name": "ros1-noetic-hybrid",
+          "tip": "4e89116464e220ee763927dd934368f2a608fe96",
+          "archive_tag": "archive/2026-12-02/ros1-noetic-hybrid"
+        },
+        {
+          "name": "ros1-noetic-ignition",
+          "tip": "07ffd6593acb0143520467de393704ae1cae79f3",
+          "archive_tag": "archive/2026-12-02/ros1-noetic-ignition"
+        },
+        {
+          "name": "ros2-foxy",
+          "tip": "d2aebe53e61b17bac2dafc95fe2e3a75bbdcc688",
+          "archive_tag": "archive/2026-12-02/ros2-foxy"
+        },
+        {
+          "name": "ros2-humble",
+          "tip": "a83f413f959f48c3e9dea913b0d251c56bc91de3",
+          "archive_tag": "archive/2026-12-02/ros2-humble"
+        },
+        {
+          "name": "ros2-humble-ignition",
+          "tip": "cc01a5ef5b0516adbfb289d150ec0af9e8acb033",
+          "archive_tag": "archive/2026-12-02/ros2-humble-ignition"
+        },
+        {
+          "name": "ros2-jazzy-gz",
+          "tip": "4f00eccb1f1ad9c3bb7923f4404f49fc7116dede",
+          "archive_tag": "archive/2026-12-02/ros2-jazzy-gz"
+        },
+        {
+          "name": "test_covariance",
+          "tip": "e64ee836de91027db14577c9313edb7acc342f0e",
+          "archive_tag": "archive/2026-12-02/test_covariance"
+        },
+        {
+          "name": "tuning_planner",
+          "tip": "aa452c4116207ec308249d3c167045a814502167",
+          "archive_tag": "archive/2026-12-02/tuning_planner"
+        }
+      ]
+    },
+    {
+      "name": "wolf_estimation",
+      "remote": "https://github.com/graiola/wolf_estimation.git",
+      "integration_branch": "master",
+      "integration_commit": "565f7714bc3696dec378fe47d9776f7c256f6e7c",
+      "branches": [
+        {
+          "name": "imu_bias",
+          "tip": "4fde1a8c46e473e5c7b4bf6734baf905225df838",
+          "archive_tag": "archive/2026-12-02/imu_bias"
+        }
+      ]
+    },
+    {
+      "name": "wolf_msgs",
+      "remote": "https://github.com/graiola/wolf_msgs.git",
+      "integration_branch": "master",
+      "integration_commit": "1a22287d3a3741c676ce62e3e61e10f90fdb2870",
+      "branches": []
+    },
+    {
+      "name": "wolf_planner",
+      "remote": "https://github.com/graiola/wolf_planner.git",
+      "integration_branch": "master",
+      "integration_commit": "41f69efdf31b0202466be1bdd08b0659c8be388f",
+      "branches": [
+        {
+          "name": "devel",
+          "tip": "12020ea0db38a8a5cea3f446cf784838aa03cf01",
+          "archive_tag": "archive/2026-12-02/devel"
+        },
+        {
+          "name": "feat/ros2-embedded-mpc",
+          "tip": "a1c43fd83e2a5240065cbad00a6caa4016c56c73",
+          "archive_tag": "archive/2026-12-02/feat/ros2-embedded-mpc"
+        },
+        {
+          "name": "normalized_twist",
+          "tip": "b81ce325dd0cae920c44ee089439b4f3dfc7efeb",
+          "archive_tag": "archive/2026-12-02/normalized_twist"
+        },
+        {
+          "name": "perceptive_mods",
+          "tip": "b3b5ff9a515d20836f42608dc74cd4b9a3df3f06",
+          "archive_tag": "archive/2026-12-02/perceptive_mods"
+        },
+        {
+          "name": "safety",
+          "tip": "aa9cd93743dac4c464ee165f27fc8dd9a515779e",
+          "archive_tag": "archive/2026-12-02/safety"
+        },
+        {
+          "name": "step_reflex",
+          "tip": "793bae7c249574556efe2d74740abda265166fef",
+          "archive_tag": "archive/2026-12-02/step_reflex"
+        },
+        {
+          "name": "step_reflex_2.0",
+          "tip": "a9fb1ffe839c0e1641351aa00f5bdbd2e5fbc8e9",
+          "archive_tag": "archive/2026-12-02/step_reflex_2.0"
+        },
+        {
+          "name": "step_reflex_mode_change",
+          "tip": "be72d561bb2df978640174398d55d09995acf931",
+          "archive_tag": "archive/2026-12-02/step_reflex_mode_change"
+        },
+        {
+          "name": "wolf_msgs_mpc",
+          "tip": "1f68f11ebb6c2dc21f1d387a69edca3a78cbc2bf",
+          "archive_tag": "archive/2026-12-02/wolf_msgs_mpc"
+        }
+      ]
+    },
+    {
+      "name": "wolf_wbid",
+      "remote": "https://github.com/graiola/wolf_wbid.git",
+      "integration_branch": "master",
+      "integration_commit": "9fadd7fc1222c26470ba78779b43688afc589c7a",
+      "branches": [
+        {
+          "name": "feat/ros2-mpc-integration",
+          "tip": "b98bcca1c0dcf97dc990502672f486ee4c7c100e",
+          "archive_tag": "archive/2026-12-02/feat/ros2-mpc-integration"
+        },
+        {
+          "name": "remove_advr_fix_arm",
+          "tip": "76d245978363cdf3ba86821e52f8d74e831d2473",
+          "archive_tag": "archive/2026-12-02/remove_advr_fix_arm"
+        },
+        {
+          "name": "ros2-humble",
+          "tip": "e027b39fda561f40e13ecfd4a8a89776911ff4ff",
+          "archive_tag": "archive/2026-12-02/ros2-humble"
+        }
+      ]
+    }
+  ]
+}
