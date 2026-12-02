@@ -26,14 +26,30 @@ repositories; do not import two copies into one colcon workspace.
 ## Get started
 
 ```bash
-git clone --recurse-submodules https://github.com/graiola/wolf.git
-cd wolf
+git clone https://github.com/graiola/wolf-setup.git
+cd wolf-setup
+./install.sh --workspace "$HOME/wolf_ws"
+source "$HOME/wolf_ws/install/setup.bash"
+ros2 launch spot_description controller.launch.xml
 ```
 
 Follow [`setup/README.md`](setup/README.md) to install and build the selected
-ROS 2 packages. Robot launch files use `ros2 launch`; the controller is loaded
-through the standard ros2_control controller manager. Setup and launch commands
-never implicitly stand up a robot or activate real hardware.
+ROS 2 packages. The normal setup builds the controller and MPC planner together
+in one workspace, acquiring this repository and its coordinated submodules under
+`<workspace>/src/wolf`. There is no separate planner checkout or workspace to
+prepare. Source that workspace's `install/setup.bash`, then use the robot-owned
+launch once.
+
+The robot launch starts both components with the same model, namespace and
+clock. After explicit operator stand-up, the planner can request guarded MPC
+adoption once the controller and reference stream are ready. Setup and launch
+commands never implicitly stand up a robot or activate real hardware.
+
+Use setup's `--controller-only` for a minimal installation and
+`launch_planner:=false` for its robot launch. `planner_autostart:=false` keeps
+both components running while leaving MPC mode selection to the operator.
+The controller is loaded through the standard ros2_control controller manager;
+the planner remains a separate ROS 2 node with a single coordinated deployment.
 
 The controller core currently owns process-wide robot configuration. One core
 may be configured per process; concurrent instances are rejected before they
