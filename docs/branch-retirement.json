@@ -66,11 +66,6 @@
       "integration_commit": "ff409fd46cd1126eb93442d8fce94ba49c9ad1c1",
       "branches": [
         {
-          "name": "feat/ros2-mpc-integration",
-          "tip": "eb741bab55cb3c6d13c17642510f401918adf8e4",
-          "archive_tag": "archive/2026-12-02/feat/ros2-mpc-integration"
-        },
-        {
           "name": "ignition",
           "tip": "bde1c16f55159b174e79bbab15a7fbe97a5a74e9",
           "archive_tag": "archive/2026-12-02/ignition"
@@ -88,11 +83,6 @@
       "integration_branch": "master",
       "integration_commit": "ba7f779ac010a4cb8fb83e7842511d87246e70b1",
       "branches": [
-        {
-          "name": "fix/mpc-world-force",
-          "tip": "2ee1abfde43a4c4270114d5b407661d0ddf02fc3",
-          "archive_tag": "archive/2026-12-02/fix/mpc-world-force"
-        },
         {
           "name": "terrain_estimator_2.0",
           "tip": "0aa43ddba5e962a9c5ab6725366a22904ed18eb3",
@@ -289,11 +279,6 @@
       "integration_branch": "master",
       "integration_commit": "9fadd7fc1222c26470ba78779b43688afc589c7a",
       "branches": [
-        {
-          "name": "feat/ros2-mpc-integration",
-          "tip": "b98bcca1c0dcf97dc990502672f486ee4c7c100e",
-          "archive_tag": "archive/2026-12-02/feat/ros2-mpc-integration"
-        },
         {
           "name": "remove_advr_fix_arm",
           "tip": "76d245978363cdf3ba86821e52f8d74e831d2473",
