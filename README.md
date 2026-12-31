@@ -2,8 +2,9 @@
 
 WoLF is a ROS 2 locomotion stack for quadrupeds. The supported platform is
 Ubuntu 24.04, ROS 2 Jazzy and Gazebo Harmonic. `master` is the integration branch.
-Legacy distribution and experiment branches are unsupported; their recoverable
-retirement is recorded in the reviewed branch-maintenance manifest.
+The supported source distribution is the exact recursive gitlink graph of
+this meta-repository. Other WoLF-named repositories are independent of this
+build unless explicitly selected by the graph.
 
 ## Components
 
@@ -19,9 +20,10 @@ retirement is recorded in the reviewed branch-maintenance manifest.
 | `wolf_descriptions` | Spot, Go1 and Vision60 models, shared sensors and simulation bringup |
 | `setup` | Builds and runs the compiled ROS 2 Docker images |
 
-The submodule commits select one coordinated source combination. The standalone
-planner manifest and Tactix's source lock are separate consumers of those same
-repositories; do not import two copies into one colcon workspace.
+The nine gitlinks select one coordinated source combination. Source developers
+use this graph and colcon package selection; Tactix selects an immutable meta
+commit in its own source lock. Do not import a second controller or planner
+into an existing workspace.
 
 ## Get started
 
@@ -75,17 +77,15 @@ may be configured per process; concurrent instances are rejected before they
 can overwrite that state. Multiple controller managers in one Gazebo process
 are not isolated. Use separate processes for separate WoLF robots.
 
-ROS 1, catkin, the rqt GUI/logger, legacy WoLF navigation, differential-drive
-controllers, Husky, Gazebo Classic and custom legacy hardware interfaces are
-outside the supported source graph. Ordinary ROS 2 diagnostics and the native
-controller services replace the removed GUI tooling.
+The distribution provides quadruped locomotion, not a navigation provider or
+physical hardware driver. ROS 2 diagnostics, native controller services and
+optional visualization tools expose its runtime state.
 
 ## MPC and third-party dependencies
 
-The planner builds its numerical backend inside `wolf_planner`. No external
-OCS2 workspace or ANYbotics terrain package is required. The embedded solver
-retains its upstream licenses and provenance; this is dependency independence,
-not a claim that the numerical implementation has no third-party ancestry.
+The planner builds its embedded SQP/HPIPM numerical backend inside
+`wolf_planner`. The backend includes the necessary third-party mathematical
+sources with their original licenses, provenance and pinned dependencies.
 See [`wolf_planner/README.md`](wolf_planner/README.md) for numerical dependencies,
 offline build options and default/adaptive planner behavior.
 
@@ -109,15 +109,17 @@ Tactix continues to own world/spawn/bridge lifecycle and command authority.
 The controller arbitrates navigation, direct control and stop before sending
 the selected command to the planner.
 
-Native numerical and source checks do not qualify physical locomotion. Use the
-exact coordinated source/configuration tuple for controller-manager, DDS,
-simulator, command-preemption and target-timing acceptance. The maintained
-[Tactix integration plan](https://github.com/graiola/tactix/blob/master/engineering/plans/active/PLAN_TACTIX_WOLF_ROS2_MPC_MIGRATION.md)
-records those gates and future arm/payload-control work.
+The [Nav2 provider reference](https://github.com/graiola/tactix_c2/blob/master/providers/tactix_provider_nav2/README.md)
+documents the managed image and robot profile. Numerical and native software
+checks do not qualify physical locomotion or control deadlines; the full-stack
+MPC walking path is not qualified. The simulated model is not a validated
+hardware model, and the paired planner does not implement arm control.
 
 ## Maintenance
 
 Changes belong in the repository that owns the component. Update submodule
 pins only after reviewing the coordinated change. Preserve upstream license
-notices and exact dependency revisions. See [branch maintenance](docs/BRANCH_MAINTENANCE.md)
-for the recoverable retirement procedure used for legacy branches.
+notices and exact dependency revisions. See [repository maintenance](docs/BRANCH_MAINTENANCE.md)
+for guarded ref maintenance, [controller lifecycle](wolf_controller/docs/runtime_lifecycle.md)
+for control and fault semantics, and [planner testing](wolf_planner/docs/testing.md)
+for the native test commands.
