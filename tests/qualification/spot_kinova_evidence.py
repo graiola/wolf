@@ -50,6 +50,12 @@ def summary(directory, image_id, collision_path):
     planner_timings = re.findall(r"WOLF_MPC_TIMING (.+)", launch_output)
     if planner_timings:
         evidence["mpc_timing"] = [dict(field.split("=") for field in timing.split()) for timing in planner_timings]
+    policy_counts = re.findall(r"WOLF_MPC_POLICIES (.+)", launch_output)
+    if policy_counts:
+        evidence["mpc_policy_counts"] = [
+            {key: int(count) for key, count in (field.split("=") for field in row.split())}
+            for row in policy_counts
+        ]
     if walking:
         start, end = walking[0], walking[-1]
         delta = [finish - initial for initial, finish in zip(start["base_position"], end["base_position"])]
