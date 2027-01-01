@@ -9,12 +9,14 @@ from threading import Thread
 
 import rclpy
 from controller_manager_msgs.srv import ListControllers
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import PointStamped, Twist
 from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
-from wolf_msgs.msg import Cartesian, CartesianTask, ComTask, ContactForces, ControllerState, MpcObservation
+from wolf_msgs.msg import (
+    Cartesian, CartesianTask, ComTask, ContactForces, ControllerState, LocoManipulationObservation, MpcObservation,
+)
 from wolf_msgs.srv import String
 
 from spot_kinova_limits import ARM_JOINTS, CONTROLLED_STATES, arm_limits, evaluate
@@ -70,10 +72,11 @@ class GazeboPoseStream:
 
 
 class Probe:
-    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot", expect_missed=False):
+    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot", expect_missed=False, coupled=False):
         self.node = rclpy.create_node("wolf_lm_probe")
         self.leg_only = leg_only
         self.expect_missed = expect_missed
+        self.coupled = coupled
         self.latest = {}
         self.states = []
         self.joint_names = set()
@@ -100,6 +103,11 @@ class Probe:
             self.node.create_subscription(MpcObservation, PREFIX + "/mpc_observation",
                                           lambda value: self.update("legacy_observation", value),
                                           qos_profile_sensor_data)
+        if coupled:
+            self.node.create_subscription(LocoManipulationObservation, PREFIX + "/loco_manipulation/observation",
+                                          lambda value: self.update("coupled_observation", value),
+                                          qos_profile_sensor_data)
+            self.tool_target = self.node.create_publisher(PointStamped, "/wolf_planner/tool_target", 1)
         self.reference = self.node.create_publisher(Cartesian, PREFIX + "/reference/kinova_end_effector", 1)
         self.walk = self.node.create_publisher(Twist, PREFIX + "/twist", 1)
 
@@ -224,7 +232,7 @@ class Probe:
             emit("rejected_reference", case=label, unchanged=unchanged)
             assert unchanged, f"Arm applied {label} command"
 
-    def trace(self, seconds, *, velocity=0.0, arm_target=None, require_contacts=True):
+    def trace(self, seconds, *, velocity=0.0, arm_target=None, arm_hold=False, require_contacts=True):
         state = self.latest["state"]
         start_sim = stamp_seconds(state.header.stamp)
         deadline = time.monotonic() + 45
@@ -238,6 +246,8 @@ class Probe:
             elapsed = stamp_seconds(self.latest["state"].header.stamp) - start_sim
             if self.latest["state"].current_state != "ACTIVE":
                 raise RuntimeError(f"Robot left ACTIVE during trace: {self.latest['state'].current_state}")
+            if self.coupled and self.latest["state"].current_mode != "EXT":
+                raise RuntimeError("Robot left coupled EXT during trace")
             if elapsed < next_sample:
                 continue
             contacts = self.latest["contacts"]
@@ -245,19 +255,27 @@ class Probe:
                 assert len(contacts.contact) == 4 and all(contacts.contact), "A support contact was lost during stance"
             swing_feet.update(name for name, landed in zip(contacts.name, contacts.contact) if not landed)
             next_sample = elapsed + 0.04
+            commanded_point = None
             if arm_target is not None:
                 # A 2 cm smooth translation, centred on the measured rest pose.
                 reference = Cartesian()
                 reference.header.stamp = self.latest["state"].header.stamp
                 reference.header.frame_id = "base_link"
                 phase = math.pi * min(elapsed, 2.0) / 2.0
-                offset = 0.01 * (1.0 - math.cos(phase))
+                offset = 0.0 if arm_hold else 0.01 * (1.0 - math.cos(phase))
                 reference.pose.position.x = arm_target[0] + offset
                 reference.pose.position.y = arm_target[1]
                 reference.pose.position.z = arm_target[2]
                 reference.pose.orientation.w = 1.0
-                reference.twist.linear.x = 0.005 * math.pi * math.sin(phase)
-                self.reference.publish(reference)
+                reference.twist.linear.x = 0.0 if arm_hold else 0.005 * math.pi * math.sin(phase)
+                if self.coupled:
+                    target = PointStamped()
+                    target.header = reference.header
+                    target.point = reference.pose.position
+                    self.tool_target.publish(target)
+                    commanded_point = xyz(target.point)
+                else:
+                    self.reference.publish(reference)
             twist = Twist()
             twist.linear.x = velocity
             self.walk.publish(twist)
@@ -271,12 +289,13 @@ class Probe:
                 for name, position, speed, effort in zip(joints.name, joints.position, joints.velocity, joints.effort)
                 if name in ARM_NAMES
             } if joints else {}
+            arm_reference = commanded_point or (xyz(arm.pose_reference.position) if arm else None)
             if arm_target is not None and arm is not None:
-                position_errors.append(math.dist(xyz(arm.pose_reference.position), xyz(arm.pose_actual.position)))
+                position_errors.append(math.dist(arm_reference, xyz(arm.pose_actual.position)))
             emit("sample", sim_seconds=elapsed, velocity_command=velocity, arm_joints=arm_joint_samples,
                  arm_velocity=xyz(arm.twist_actual.linear) if arm else None,
                  arm_actual=xyz(arm.pose_actual.position) if arm else None,
-                 arm_reference=xyz(arm.pose_reference.position) if arm else None,
+                 arm_reference=arm_reference,
                  base_position=xyz(odom.pose.pose.position) if odom else None,
                  base_orientation=[odom.pose.pose.orientation.x, odom.pose.pose.orientation.y,
                                    odom.pose.pose.orientation.z, odom.pose.pose.orientation.w] if odom else None,
@@ -478,12 +497,18 @@ def main():
     parser.add_argument("--mid-trot-stand-down", action="store_true")
     parser.add_argument("--displaced-restart", action="store_true")
     parser.add_argument("--leg-clock-reset", action="store_true")
+    parser.add_argument("--coupled-planner", action="store_true")
+    parser.add_argument("--coupled-arm-hold", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
     if args.require_ext and not leg_only:
         parser.error("--require-ext requires the leg-only case")
+    if args.coupled_planner and args.case not in ("stationary", "walking"):
+        parser.error("--coupled-planner requires the stationary or walking case")
+    if args.coupled_arm_hold and not (args.coupled_planner and args.case == "walking"):
+        parser.error("--coupled-arm-hold requires a coupled walking trial")
     if args.walk_leg_only and (not leg_only or args.require_ext):
         parser.error("--walk-leg-only requires the leg-only WPG case")
     if args.mid_trot_stand_down and not (args.walk_leg_only or args.case == "walking"):
@@ -500,7 +525,8 @@ def main():
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
     failures = []
     rclpy.init()
-    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown)
+    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown,
+                  coupled=args.coupled_planner)
     truth = GazeboPoseStream() if args.case == "walking" or args.displaced_restart else None
     try:
         if leg_only:
@@ -513,7 +539,19 @@ def main():
         assert len(probe.joint_names) == 16 and ARM_NAMES <= probe.joint_names
         assert probe.command("stand_up"), "Stand-up service failed"
         probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE")
-        probe.check_arm_mode_guard()
+        if probe.coupled:
+            probe.spin_until(lambda: probe.latest["state"].current_mode == "EXT" and
+                             "coupled_observation" in probe.latest, 210, "observe coupled MPC EXT")
+            observation = probe.latest["coupled_observation"]
+            state_size = len(observation.observation.state.value)
+            input_size = len(observation.observation.input.value)
+            assert observation.version == 3 and observation.profile == "spot_kinova_v1" and observation.epoch > 0
+            assert state_size == input_size == 28
+            assert PREFIX + "/mpc_observation" not in dict(probe.node.get_topic_names_and_types())
+            emit("coupled_planner", mode="EXT", epoch=observation.epoch, state_dimensions=state_size,
+                 input_dimensions=input_size)
+        else:
+            probe.check_arm_mode_guard()
         if args.expect_missed_touchdown:
             check_missed_touchdown(probe)
             return int(bool(evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
@@ -525,7 +563,8 @@ def main():
         drift = math.dist(resting, initial)
         emit("stance_drift", metres=drift)
         assert drift <= 0.02, "Arm drift exceeded the proposed 2 cm motion before command"
-        probe.check_rejected_references()
+        if not probe.coupled:
+            probe.check_rejected_references()
 
         walking = args.case == "walking"
         base_start = probe.latest["odom"].pose.pose
@@ -533,12 +572,13 @@ def main():
         if truth:
             probe.spin_until(lambda: truth.latest is not None, 10, "Gazebo model pose")
             ground_start = truth.latest
-        swing_feet = probe.trace(5.0, arm_target=initial, velocity=0.05 if walking else 0.0)
+        swing_feet = probe.trace(5.0, arm_target=initial, arm_hold=args.coupled_arm_hold,
+                                 velocity=0.05 if walking else 0.0)
         final = xyz(probe.latest["arm"].pose_actual.position)
-        target = [initial[0] + 0.02, initial[1], initial[2]]
+        target = [initial[0] + (0.0 if args.coupled_arm_hold else 0.02), initial[1], initial[2]]
         error = math.dist(final, target)
-        emit("movement", initial=initial, final=final, target=target, error=error)
-        tracking_passed = error <= 0.01 and final[0] - initial[0] >= 0.01
+        emit("movement", initial=initial, final=final, target=target, error=error, arm_hold=args.coupled_arm_hold)
+        tracking_passed = error <= 0.01 and (args.coupled_arm_hold or final[0] - initial[0] >= 0.01)
         forward = None
         ground_forward = None
         if walking:
@@ -564,7 +604,7 @@ def main():
 
         if args.case == "clock":
             pause_and_resume(probe)
-        if args.case != "restart":
+        if args.case != "restart" and not probe.coupled:
             probe.trace(1.0)
             hold = xyz(probe.latest["arm"].pose_reference.position)
             probe.trace(0.7, arm_target=initial)

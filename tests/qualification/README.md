@@ -232,3 +232,17 @@ candidate still requires a coupled planner and controller to qualify MPC.
 Set `WOLF_QUALIFICATION_REVISION` to the full WoLF SHA when testing a pinned
 image. The runner checks the installed image's source receipt before creating
 the trial directory.
+
+## Coupled MPC
+
+Use the paired Jazzy/Harmonic application with the version 3 Spot+Kinova
+profile. Run `stationary` and `walking` separately with
+`WOLF_COUPLED_PLANNER=default`, then repeat with
+`WOLF_COUPLED_PLANNER=adaptive`. The runner launches
+`mpc_contract_profile:=spot_kinova_v1` and the probe requires EXT before
+publishing bounded tool position commands. Each run records the observed
+profile, epoch, state and input lengths, measured tool tracking and arm limits.
+Set `WOLF_COUPLED_ARM_HOLD=1` for the walking trial with a fixed arm target.
+Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and deadline
+misses. Keep each run's Gazebo partition, ROS domain and evidence directory
+separate.

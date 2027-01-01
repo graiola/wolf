@@ -19,6 +19,15 @@ if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
     fi
     planner_args=(launch_planner:=true planner_type:="$WOLF_LEGACY_PLANNER" planner_autostart:=true)
 fi
+if [[ -n "${WOLF_COUPLED_PLANNER:-}" ]]; then
+    if [[ ! "$case_name" =~ ^(stationary|walking)$ ||
+          ! "$WOLF_COUPLED_PLANNER" =~ ^(default|adaptive)$ || -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
+        printf 'WOLF_COUPLED_PLANNER requires the stationary or walking arm case and default or adaptive.\n' >&2
+        exit 2
+    fi
+    planner_args=(launch_planner:=true planner_type:="$WOLF_COUPLED_PLANNER" planner_autostart:=true
+                  mpc_contract_profile:=spot_kinova_v1)
+fi
 if [[ -n "${WOLF_QUALIFICATION_REVISION:-}" ]]; then
     python3 - "$WOLF_QUALIFICATION_REVISION" <<'PYREVISION'
 import json
@@ -61,6 +70,12 @@ sensors_share="$(ros2 pkg prefix --share sensors_description)"
 export GZ_SIM_RESOURCE_PATH="${description_share%/*}:${sensors_share%/*}${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 arm_args=()
 probe_args=(--case "$case_name")
+if [[ -n "${WOLF_COUPLED_PLANNER:-}" ]]; then
+    probe_args+=(--coupled-planner)
+fi
+if [[ "${WOLF_COUPLED_ARM_HOLD:-}" == 1 ]]; then
+    probe_args+=(--coupled-arm-hold)
+fi
 if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
     probe_args+=(--require-ext)
 fi
