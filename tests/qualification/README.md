@@ -254,3 +254,21 @@ to check that resetting simulation time invalidates the active session.
 Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and missed
 deadlines. Keep all concurrent Gazebo partitions, ROS domains and evidence
 directories separate.
+
+Use the matching planner source and the actual URDF from a simulation trial to
+run the native coupled checks inside the paired Jazzy application:
+
+```bash
+source /opt/wolf_ws/install/setup.bash
+export ROS_PACKAGE_PATH="$(ros2 pkg prefix spot_description)/share:$(ros2 pkg prefix kinova_description)/share:$(ros2 pkg prefix sensors_description)/share"
+cmake -S /source/wolf_planner/tests -B /evidence/planner-native \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DWOLF_PLANNER_TEST_SPOT_KINOVA_URDF=/evidence/stationary/spot-kinova.urdf
+cmake --build /evidence/planner-native --parallel 2
+ctest --test-dir /evidence/planner-native --output-on-failure
+```
+
+The optional URDF registers two coupled tests. One checks the physical model,
+joint order, momentum and inverse dynamics. The other solves the default and
+adaptive problems, checks derivatives and validates the resulting horizons.
+The same invocation runs the legacy planner checks.
