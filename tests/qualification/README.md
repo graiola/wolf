@@ -19,8 +19,9 @@ Select `restart` to exercise emergency stop, verify that replay cannot rearm
 the controller, and request stand-up after measuring that the arm has settled.
 Select `clock` to exercise pause, resumed streaming after timeout and a
 simulation clock reset during ACTIVE. Run `walking` after stationary trials.
-It commands a bounded forward speed and checks odometry displacement, measured
-foot swing and Cartesian motion over the same interval. The test compares
+It commands a bounded forward speed and checks signed motion against both
+odometry and Gazebo world poses, four-foot swing and Cartesian motion over
+the same interval. The test compares
 sampled position, velocity and effort in INIT, STANDING_UP, ACTIVE and
 STANDING_DOWN with the unmodified URDF limits. Record samples during simulator
 initialization separately. A pass at the topic sample rate does not certify
@@ -89,7 +90,8 @@ To check the leg-only controls, run the same isolated image command with
 `leg-only /evidence/spot-leg-only spot` as the runner arguments. Repeat for
 `go1` and `vision60` with distinct partitions and evidence directories.
 Each trial checks 12 joints, four-foot stance, stand-down and the finite
-24/24 legacy MPC observation.
+24/24 legacy MPC observation. The runner uses each profile's configured
+odometry topic and resolves the installed description's Gazebo resource root.
 
 The centroidal coordinate preflight uses the expanded arm URDF above.
 It checks tool kinematics, CoM, mass and centroidal matrices while lifting

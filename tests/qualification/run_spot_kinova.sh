@@ -18,8 +18,12 @@ cp /usr/share/wolf/source-revisions.json .
 (cd "$here" && sha256sum run_spot_kinova.sh spot_kinova_probe.py spot_kinova_limits.py) > qualification-tool-digests.txt
 robot=${3:-spot}
 description_share="$(ros2 pkg prefix --share "${robot}_description")"
+export GZ_SIM_RESOURCE_PATH="${description_share%/*}${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 arm_args=()
 probe_args=(--case "$case_name")
+if [[ "$robot" == vision60 ]]; then
+    probe_args+=(--odom-topic /odom)
+fi
 if [[ "$case_name" != leg-only ]]; then
     arm_args=(arm_name:=kinova)
     xacro "$description_share/robots/spot.urdf.xacro" "${arm_args[@]}" sensors:=false period:=0.001 \

@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import subprocess
 import time
+from threading import Thread
 
 import rclpy
 from controller_manager_msgs.srv import ListControllers
@@ -30,8 +31,46 @@ def emit(kind, **fields):
     print(json.dumps({"event": kind, **fields}), flush=True)
 
 
+class GazeboPoseStream:
+    def __init__(self):
+        self.latest = None
+        self.process = subprocess.Popen(
+            ["gz", "topic", "-e", "--json-output", "-t", "/world/empty/dynamic_pose/info"],
+            stdout=subprocess.PIPE, text=True,
+        )
+        self.worker = Thread(target=self.read_poses, daemon=True)
+        self.worker.start()
+
+    def read_poses(self):
+        for line in self.process.stdout:
+            if not line.strip():
+                continue
+            message = json.loads(line)
+            for pose in message.get("pose", []):
+                if pose.get("name") != "spot":
+                    continue
+                stamp = message["header"]["stamp"]
+                self.latest = {
+                    "sim_seconds": float(stamp.get("sec", 0)) + int(stamp.get("nsec", 0)) * 1e-9,
+                    "position": [pose.get("position", {}).get(axis, 0.0) for axis in "xyz"],
+                    "orientation": [pose.get("orientation", {}).get(axis, 0.0) for axis in "xyzw"],
+                }
+                break
+
+    def close(self):
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait(timeout=2)
+        self.worker.join(timeout=2)
+        self.process.stdout.close()
+
+
+
 class Probe:
-    def __init__(self, *, leg_only=False):
+    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot"):
         self.node = rclpy.create_node("wolf_lm_probe")
         self.leg_only = leg_only
         self.latest = {}
@@ -45,7 +84,7 @@ class Probe:
             ("joints", JointState, "/joint_states"),
             ("state", ControllerState, PREFIX + "/controller_state"),
             ("contacts", ContactForces, PREFIX + "/contact_forces"),
-            ("odom", Odometry, "/odometry/robot"),
+            ("odom", Odometry, odom_topic),
             ("arm", CartesianTask, PREFIX + "/kinova_end_effector"),
             ("waist", CartesianTask, PREFIX + "/waist"),
             ("com", ComTask, PREFIX + "/com"),
@@ -295,6 +334,12 @@ def check_reset(probe):
     ), "Controller retained an active session across clock reset"
 
 
+def signed_forward_motion(start, orientation, end):
+    x, y, z, w = orientation
+    heading = (1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z))
+    return sum(axis * (target - position) for axis, position, target in zip(heading, start, end))
+
+
 def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
@@ -319,6 +364,7 @@ def check_leg_only(probe):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--urdf", type=Path)
+    parser.add_argument("--odom-topic", default="/odometry/robot")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
@@ -327,7 +373,8 @@ def main():
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
     failures = []
     rclpy.init()
-    probe = Probe(leg_only=leg_only)
+    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic)
+    truth = GazeboPoseStream() if args.case == "walking" else None
     try:
         if leg_only:
             check_leg_only(probe)
@@ -348,23 +395,39 @@ def main():
         probe.check_rejected_references()
 
         walking = args.case == "walking"
-        base_start = xyz(probe.latest["odom"].pose.pose.position)
+        base_start = probe.latest["odom"].pose.pose
+        ground_start = None
+        if truth:
+            probe.spin_until(lambda: truth.latest is not None, 10, "Gazebo model pose")
+            ground_start = truth.latest
         swing_feet = probe.trace(5.0, arm_target=initial, velocity=0.05 if walking else 0.0)
         final = xyz(probe.latest["arm"].pose_actual.position)
         target = [initial[0] + 0.02, initial[1], initial[2]]
         error = math.dist(final, target)
         emit("movement", initial=initial, final=final, target=target, error=error)
         tracking_passed = error <= 0.01 and final[0] - initial[0] >= 0.01
+        forward = None
+        ground_forward = None
         if walking:
-            base_end = xyz(probe.latest["odom"].pose.pose.position)
-            distance = math.dist(base_start[:2], base_end[:2])
-            emit("walking", planar_displacement=distance, swing_feet=sorted(swing_feet))
-            assert distance >= 0.03 and swing_feet, "No measured WPG locomotion during tracking"
+            base_end = probe.latest["odom"].pose.pose
+            distance = math.dist(xyz(base_start.position)[:2], xyz(base_end.position)[:2])
+            heading = base_start.orientation
+            forward = signed_forward_motion(xyz(base_start.position), [*xyz(heading), heading.w],
+                                            xyz(base_end.position))
+            ground_end = truth.latest
+            assert ground_end["sim_seconds"] > ground_start["sim_seconds"], "Gazebo pose stream stalled"
+            ground_forward = signed_forward_motion(ground_start["position"], ground_start["orientation"],
+                                                   ground_end["position"])
+            emit("walking", planar_displacement=distance, forward_displacement=forward,
+                 gazebo_forward_displacement=ground_forward, gazebo_start=ground_start,
+                 gazebo_end=ground_end, swing_feet=sorted(swing_feet))
             probe.trace(1.0, require_contacts=False)
 
-        if not tracking_passed:
+        walking_passed = not walking or (min(forward, ground_forward) >= 0.03 and len(swing_feet) == 4)
+        if not (tracking_passed and walking_passed):
             assert probe.command("stand_down"), "Stand-down after tracking failure failed"
-            raise AssertionError("Arm motion or final error failed")
+            assert tracking_passed, "Arm motion or final error failed"
+            assert walking_passed, "Forward WPG motion or four-foot swing failed"
 
         if args.case == "clock":
             pause_and_resume(probe)
@@ -405,6 +468,8 @@ def main():
             probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE before reset")
             check_reset(probe)
     finally:
+        if truth:
+            truth.close()
         probe.walk.publish(Twist())
         if not leg_only:
             failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples)

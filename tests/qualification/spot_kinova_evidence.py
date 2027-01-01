@@ -45,12 +45,19 @@ def summary(directory, image_id, collision_path):
         "solver_feasibility": [dict(field.split("=") for field in row.split()) for row in feasibility],
     }
     if walking:
+        start, end = walking[0], walking[-1]
+        delta = [finish - initial for initial, finish in zip(start["base_position"], end["base_position"])]
+        x, y, z, w = start["base_orientation"]
+        heading = (1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z))
+        walking_events = [event for event in events if event["event"] == "walking"]
         evidence["walking"] = {
-            "odometry_displacement_metres": math.dist(walking[0]["base_position"][:2],
-                                                       walking[-1]["base_position"][:2]),
+            "odometry_displacement_metres": math.hypot(*delta[:2]),
+            "odometry_forward_displacement_metres": sum(axis * step for axis, step in zip(heading, delta)),
             "swing_feet": sorted({name for sample in walking for name, landed in sample["contacts"].items()
                                   if not landed}),
         }
+        if walking_events and "gazebo_forward_displacement" in walking_events[-1]:
+            evidence["walking"]["gazebo_forward_displacement_metres"] = walking_events[-1]["gazebo_forward_displacement"]
     if samples and all("waist_rpy" in sample for sample in samples):
         evidence["stability"] = {
             "peak_abs_waist_roll_pitch_rad": [
