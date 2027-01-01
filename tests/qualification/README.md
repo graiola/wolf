@@ -243,9 +243,14 @@ profile. Run `stationary` and `walking` separately with
 publishing bounded tool position commands. Each run records the observed
 profile, epoch, state and input lengths, measured tool tracking and arm limits.
 Set `WOLF_COUPLED_ARM_HOLD=1` for the walking trial with a fixed arm target.
+Set `WOLF_COUPLED_CANCEL_TOOL=1` in a stationary run to call the cancellation
+service and check that replaying an earlier command leaves the tool holding.
 Set `WOLF_COUPLED_DROP_POLICY=1` for a separate run that pauses its planner
-process after tracking. The probe checks the controller's stop, the four zero
-arm effort commands and the absence of an implicit rearm when the planner resumes.
-Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and deadline
-misses. Keep each run's Gazebo partition, ROS domain and evidence directory
-separate.
+after tracking. The probe sends invalid versions, epochs, velocities,
+timestamps and sequences while the planner is paused. It checks the
+watchdog stop, zero effort at all four arm joints and no automatic restart
+after the planner resumes. Run the `clock` case with each coupled planner
+to check that resetting simulation time invalidates the active session.
+Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and missed
+deadlines. Keep all concurrent Gazebo partitions, ROS domains and evidence
+directories separate.
