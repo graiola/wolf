@@ -37,6 +37,26 @@ cp /usr/share/wolf/source-revisions.json .
 (cd "$here" && sha256sum run_spot_kinova.sh spot_kinova_probe.py spot_kinova_limits.py) > qualification-tool-digests.txt
 robot=${3:-spot}
 description_share="$(ros2 pkg prefix --share "${robot}_description")"
+if [[ "${WOLF_CONTACT_REDUCED_LEG_GAIT:-}" == 1 ]]; then
+    if [[ "$robot" != spot || "$case_name" != leg-only ||
+          "${WOLF_CONTACT_REQUIRE_MEASURED:-}" != 1 || ! -f "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
+        printf 'The reduced leg gait requires the measured-contact leg-only Spot case.\n' >&2
+        exit 2
+    fi
+    cp -- "$description_share/params/spot_params.ros2.yaml" spot-leg-controller-params.ros2.yaml
+    python3 - spot-leg-controller-params.ros2.yaml <<'PYGAIT'
+from pathlib import Path
+import sys
+
+import yaml
+
+controllers = yaml.safe_load(Path(sys.argv[1]).read_text())
+params = controllers["/${TF_PREFIX}/wolf_controller"]["ros__parameters"]
+if params["default_swing_frequency"] != 3.0 or params["default_step_height"] != 0.06:
+    raise SystemExit("The reduced gait requires a 3 Hz swing frequency and a 60 mm step height.")
+PYGAIT
+    sha256sum spot-leg-controller-params.ros2.yaml >> qualification-tool-digests.txt
+fi
 sensors_share="$(ros2 pkg prefix --share sensors_description)"
 export GZ_SIM_RESOURCE_PATH="${description_share%/*}:${sensors_share%/*}${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 arm_args=()
@@ -130,6 +150,11 @@ fi
 if [[ "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]] &&
    ! LC_ALL=C grep -Fq 'WPG touchdown search reached its travel limit' launch.log; then
     printf 'The recessed floor did not trigger the expected WPG touchdown limit.\n' >&2
+    status=1
+fi
+if [[ "${WOLF_CONTACT_REDUCED_LEG_GAIT:-}" == 1 ]] &&
+   ! LC_ALL=C grep -Fq 'Set step height to: 0.06' launch.log; then
+    printf 'The controller did not report the reduced leg gait step height.\n' >&2
     status=1
 fi
 if ((${#recorder_pids[@]})); then

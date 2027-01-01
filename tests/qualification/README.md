@@ -193,7 +193,13 @@ Use `WOLF_CONTACT_EXPECT_MISSED=1` for this negative-test case.
 
 For the reduced leg-only contact experiment, set `wpg_require_measured_touchdown`
 to true, `default_swing_frequency` to 3.0 Hz and `default_step_height` to
-0.06 m in an isolated copy of the Spot YAML before bringup. Pass
+0.06 m in an isolated copy of the installed Spot YAML before bringup. Mount
+the copy read-only at the path returned by
+`ros2 pkg prefix --share spot_description` followed by
+`/params/spot_params.ros2.yaml`. Set `WOLF_CONTACT_REQUIRE_MEASURED=1` and
+`WOLF_CONTACT_REDUCED_LEG_GAIT=1` for the `leg-only` trial. The runner
+checks the input values, copies the YAML into the trial receipt and checks the
+height reported during bringup. Pass
 `--nominal-swing-ms 333.333` to the trot grader for that configuration.
 The baseline `leg-only` grading default is the 4.5 Hz Spot gait.
 
