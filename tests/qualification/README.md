@@ -94,6 +94,8 @@ To check the leg-only controls, run the same isolated image command with
 Each trial checks 12 joints, four-foot stance, stand-down and the finite
 24/24 legacy MPC observation. The runner uses each profile's configured
 odometry topic and resolves the installed description's Gazebo resource root.
+On the planner-enabled image, pass `-e WOLF_LEGACY_PLANNER=default` or
+`-e WOLF_LEGACY_PLANNER=adaptive` to require sustained EXT in the leg-only trial.
 
 The centroidal coordinate preflight uses the expanded arm URDF above.
 It checks tool kinematics, CoM, mass and centroidal matrices while lifting

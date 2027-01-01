@@ -11,6 +11,14 @@ fi
 : "${GZ_PARTITION:?Set an isolated GZ_PARTITION}"
 case_name=$1
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+planner_args=(launch_planner:=false)
+if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
+    if [[ "$case_name" != leg-only || ! "$WOLF_LEGACY_PLANNER" =~ ^(default|adaptive)$ ]]; then
+        printf 'WOLF_LEGACY_PLANNER requires the leg-only case and default or adaptive.\n' >&2
+        exit 2
+    fi
+    planner_args=(launch_planner:=true planner_type:="$WOLF_LEGACY_PLANNER" planner_autostart:=true)
+fi
 mkdir -- "$2"
 cd -- "$2"
 
@@ -22,6 +30,9 @@ sensors_share="$(ros2 pkg prefix --share sensors_description)"
 export GZ_SIM_RESOURCE_PATH="${description_share%/*}:${sensors_share%/*}${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 arm_args=()
 probe_args=(--case "$case_name")
+if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
+    probe_args+=(--require-ext)
+fi
 if [[ "$robot" == vision60 ]]; then
     probe_args+=(--odom-topic /odom)
 fi
@@ -33,7 +44,7 @@ if [[ "$case_name" != leg-only ]]; then
     probe_args+=(--urdf spot-kinova.urdf)
 fi
 ros2 launch "${robot}_description" controller.launch.xml gazebo_gui:=false \
-    input_device:=none launch_planner:=false "${arm_args[@]}" > launch.log 2>&1 &
+    input_device:=none "${planner_args[@]}" "${arm_args[@]}" > launch.log 2>&1 &
 launch_pid=$!
 cleanup() {
     kill -INT "$launch_pid" 2>/dev/null || true

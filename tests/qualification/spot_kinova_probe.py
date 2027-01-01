@@ -362,14 +362,19 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def check_leg_only(probe):
+def check_leg_only(probe, *, require_ext):
     probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "waist", "com",
                                                   "legacy_observation"},
                      90, "leg-only telemetry and legacy MPC observation")
     assert len(probe.joint_names) == 12 and not (probe.joint_names & ARM_NAMES), "Invalid leg-only joint mapping"
     assert probe.command("stand_up"), "Leg-only stand-up service failed"
     probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe leg-only ACTIVE")
+    if require_ext:
+        probe.spin_until(lambda: probe.latest["state"].current_mode == "EXT", 90, "observe paired planner EXT")
     probe.trace(2.0)
+    if require_ext:
+        assert probe.latest["state"].current_mode == "EXT", "Paired MPC mode dropped during stance"
+        emit("legacy_planner", mode="EXT")
     observation = probe.latest["legacy_observation"]
     assert len(observation.state.value) == len(observation.input.value) == 24, "Legacy MPC dimensions changed"
     assert all(map(math.isfinite, [*observation.state.value, *observation.input.value]))
@@ -383,9 +388,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--urdf", type=Path)
     parser.add_argument("--odom-topic", default="/odometry/robot")
+    parser.add_argument("--require-ext", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
+    if args.require_ext and not leg_only:
+        parser.error("--require-ext requires the leg-only case")
     if not leg_only and args.urdf is None:
         parser.error("--urdf is required for Spot+Kinova trials")
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
@@ -395,7 +403,7 @@ def main():
     truth = GazeboPoseStream() if args.case == "walking" else None
     try:
         if leg_only:
-            check_leg_only(probe)
+            check_leg_only(probe, require_ext=args.require_ext)
             return 0
         probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
