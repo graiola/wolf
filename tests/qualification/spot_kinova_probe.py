@@ -571,6 +571,47 @@ def check_powered_park(probe):
     emit("powered_park_emergency_stop", idle=True, arm_efforts=efforts)
 
 
+def check_powered_park_transition_fault(probe, truth):
+    client = probe.node.create_client(Trigger, PREFIX + "/stand_down")
+    assert client.wait_for_service(timeout_sec=10)
+    future = client.call_async(Trigger.Request())
+    probe.spin_until(lambda: probe.latest["state"].current_state == "STANDING_DOWN", 15, "enter powered stand-down")
+    start = stamp_seconds(probe.latest["state"].header.stamp)
+    probe.spin_until(lambda: stamp_seconds(probe.latest["state"].header.stamp) >= start + 9.8,
+                     30, "reach the end of the powered stand-down ramp")
+    assert not future.done(), "Stand-down completed before the fault injection"
+    probe.spin_until(lambda: truth.latest is not None, 5, "read the Gazebo Spot pose")
+    pose = truth.latest
+    x, y, z = pose["position"]
+    qx, qy, qz, qw = pose["orientation"]
+    world_control("pause: true")
+    try:
+        # Lift the simulated model while preserving orientation and joint state.
+        request = (
+            f'name: "spot" position {{x:{x} y:{y} z:{z + 0.25}}} '
+            f'orientation {{x:{qx} y:{qy} z:{qz} w:{qw}}}'
+        )
+        result = subprocess.run(
+            ["gz", "service", "-s", "/world/empty/set_pose", "--reqtype", "gz.msgs.Pose",
+             "--reptype", "gz.msgs.Boolean", "--timeout", "5000", "--req", request],
+            capture_output=True, text=True, timeout=8, check=True,
+        )
+        assert "data: true" in result.stdout, result.stdout + result.stderr
+    finally:
+        world_control("pause: false")
+    probe.spin_until(future.done, 20, "receive stand-down fault result")
+    value = future.result()
+    assert not value.success and "fault" in value.message.lower()
+    probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "IDLE after stand-down fault")
+    spin_walltime(probe, 0.5)
+    command = probe.latest["commanded_efforts"]
+    efforts = dict(zip(command.name, command.effort, strict=True))
+    assert set(efforts) == ARM_NAMES and all(value == 0.0 for value in efforts.values())
+    assert probe.latest["state"].current_state == "IDLE" and "PARKED" not in probe.states
+    assert abs(stamp_seconds(command.header.stamp) - stamp_seconds(probe.latest["state"].header.stamp)) < 0.02
+    emit("powered_park_transition_fault", message=value.message, idle=True, arm_efforts=efforts)
+
+
 def check_missed_touchdown(probe):
     try:
         probe.trace(8.0, velocity=0.05)
@@ -669,9 +710,12 @@ def main():
     parser.add_argument("--coupled-cancel-tool", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
     parser.add_argument("--powered-park", action="store_true")
+    parser.add_argument("--powered-park-transition-fault", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
+    if args.powered_park_transition_fault and not args.powered_park:
+        parser.error("--powered-park-transition-fault requires --powered-park")
     if args.powered_park and (args.case != "stationary" or args.coupled_drop_policy):
         parser.error("--powered-park requires a stationary trial without planner dropout")
     if args.require_ext and not leg_only:
@@ -704,7 +748,8 @@ def main():
     rclpy.init()
     probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown,
                   coupled=args.coupled_planner, coupled_dropout=args.coupled_drop_policy, powered_park=args.powered_park)
-    truth = GazeboPoseStream() if args.case == "walking" or args.displaced_restart else None
+    truth = GazeboPoseStream() if (args.case == "walking" or args.displaced_restart or
+                                   args.powered_park_transition_fault) else None
     try:
         if leg_only:
             check_leg_only(probe, require_ext=args.require_ext, walk=args.walk_leg_only,
@@ -843,11 +888,14 @@ def main():
         else:
             if args.mid_trot_stand_down:
                 probe.start_trot_for_stand_down()
-            assert probe.command("stand_down"), "Stand-down service failed"
-            if args.powered_park:
-                check_powered_park(probe)
+            if args.powered_park_transition_fault:
+                check_powered_park_transition_fault(probe, truth)
             else:
-                probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
+                assert probe.command("stand_down"), "Stand-down service failed"
+                if args.powered_park:
+                    check_powered_park(probe)
+                else:
+                    probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
             if args.case == "unpowered-rearm":
                 check_unpowered_rearm(probe, limits)
     finally:
@@ -858,7 +906,7 @@ def main():
             skip_stand_down = args.case == "clock" or args.expect_missed_touchdown or args.coupled_drop_policy
             failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
                                 allowed_absent=("STANDING_DOWN",) if skip_stand_down else (),
-                                require_park=args.powered_park)
+                                require_park=args.powered_park and not args.powered_park_transition_fault)
         emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
              incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
         probe.node.destroy_node()

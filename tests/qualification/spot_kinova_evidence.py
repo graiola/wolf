@@ -43,7 +43,7 @@ def summary(directory, image_id, collision_path):
             "coupled_policy_dropout", "coupled_process_restart",
             "displacement_before_stop", "legacy_observation", "legacy_planner", "mid_trot_stand_down",
             "missed_touchdown_fault", "movement", "paused_clock", "powered_park_emergency_stop",
-            "powered_park_restart", "rejected_reference", "restart",
+            "powered_park_restart", "powered_park_transition_fault", "rejected_reference", "restart",
             "restart_settled", "stance_drift", "tracking_distribution", "unpowered_rearm_rejected",
         }],
         "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],

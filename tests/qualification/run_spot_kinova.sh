@@ -119,6 +119,9 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     if [[ "${WOLF_POWERED_PARK:-}" == 1 ]]; then
         world_args+=(powered_park:=true)
         probe_args+=(--powered-park)
+        if [[ "${WOLF_POWERED_PARK_TRANSITION_FAULT:-}" == 1 ]]; then
+            probe_args+=(--powered-park-transition-fault)
+        fi
     fi
     if [[ "${WOLF_CONTACT_REQUIRE_MEASURED:-}" == 1 ]]; then
         world_args+=(wpg_require_measured_touchdown:=true)
@@ -151,6 +154,10 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     if [[ "$case_name" == leg-only ]]; then
         probe_args+=(--walk-leg-only)
     fi
+fi
+if [[ "${WOLF_POWERED_PARK_TRANSITION_FAULT:-}" == 1 && "${WOLF_POWERED_PARK:-}" != 1 ]]; then
+    printf 'A powered stand-down fault trial requires powered park.\n' >&2
+    exit 2
 fi
 if [[ "${WOLF_POWERED_PARK:-}" == 1 &&
       ("$case_name" != stationary || "${WOLF_CONTACT_REQUIRE_MEASURED:-}" != 1 ||
