@@ -1,0 +1,79 @@
+"""Check Gazebo arm extrema against the limits of the expanded URDF."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ARM_JOINTS = tuple(f"kinova_joint_{index}" for index in range(1, 5))
+CONTROLLED_STATES = ("INIT", "STANDING_UP", "ACTIVE", "STANDING_DOWN")
+
+
+def arm_limits(robot_description):
+    model = ET.fromstring(robot_description)
+    limits = {}
+    for name in ARM_JOINTS:
+        joints = model.findall(f"joint[@name='{name}']")
+        if len(joints) != 1 or joints[0].get("type") not in {"continuous", "revolute"}:
+            raise ValueError(f"{name} must identify exactly one arm joint")
+        joint = joints[0]
+        limit = joint.find("limit")
+        if limit is None:
+            raise ValueError(f"{name} has no actuator limits")
+        bounds = {
+            "position_min": None if joint.get("type") == "continuous" else float(limit.attrib["lower"]),
+            "position_max": None if joint.get("type") == "continuous" else float(limit.attrib["upper"]),
+            "velocity_max": float(limit.attrib["velocity"]),
+            "effort_max": float(limit.attrib["effort"]),
+        }
+        if any(value is not None and not math.isfinite(value) for value in bounds.values()):
+            raise ValueError(f"{name} has non-finite limits")
+        if (min(bounds["velocity_max"], bounds["effort_max"]) <= 0 or
+                bounds["position_min"] is not None and bounds["position_min"] >= bounds["position_max"]):
+            raise ValueError(f"{name} has invalid limits")
+        limits[name] = bounds
+    return limits
+
+
+def evaluate(limits, extrema, incomplete=()):
+    """Check all four extrema of every arm actuator separately per control state."""
+    failures = [{"state": state, "joint": name, "reason": "incomplete sample"}
+                for state, name in sorted(incomplete)]
+    for state in CONTROLLED_STATES:
+        for name, bounds in limits.items():
+            values = extrema.get(state, {}).get(name)
+            if (not values or len(values) != 4 or not all(math.isfinite(value) for value in values)
+                    or values[0] > values[1] or min(values[2:]) < 0):
+                failures.append({"state": state, "joint": name, "reason": "missing or invalid extrema"})
+                continue
+            for (quantity, limit), value in zip(bounds.items(), values):
+                if limit is None:
+                    continue
+                sign = -1 if quantity == "position_min" else 1
+                if sign * (value - limit) > 0.0:
+                    failures.append({
+                        "state": state, "joint": name, "limit": quantity,
+                        "bound": limit, "measured": value,
+                    })
+    return failures
+
+
+def replay(urdf, trace):
+    limits = arm_limits(urdf)
+    summary = next(record for record in reversed(trace) if record["event"] == "summary")
+    return evaluate(limits, summary["state_joint_extrema"], summary.get("incomplete_joint_samples", ()))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("urdf", type=Path)
+    parser.add_argument("trace", type=Path)
+    args = parser.parse_args()
+    failures = replay(args.urdf.read_text(), [json.loads(line) for line in args.trace.read_text().splitlines()])
+    print(json.dumps({"status": "FAIL" if failures else "PASS", "failures": failures}, indent=2))
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

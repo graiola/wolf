@@ -1,0 +1,282 @@
+"""Run a Spot+Kinova WPG trial inside its Jazzy application image."""
+import argparse
+import json
+import math
+from pathlib import Path
+import time
+
+import rclpy
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import JointState
+from std_srvs.srv import Trigger
+from wolf_msgs.msg import Cartesian, CartesianTask, ContactForces, ControllerState
+from wolf_msgs.srv import String
+
+from spot_kinova_limits import ARM_JOINTS, CONTROLLED_STATES, arm_limits, evaluate
+
+PREFIX = "/wolf_controller"
+ARM_NAMES = set(ARM_JOINTS)
+
+
+def xyz(vector):
+    return [vector.x, vector.y, vector.z]
+
+
+def emit(kind, **fields):
+    print(json.dumps({"event": kind, **fields}), flush=True)
+
+
+class Probe:
+    def __init__(self):
+        self.node = rclpy.create_node("wolf_lm_probe")
+        self.latest = {}
+        self.states = []
+        self.joint_names = set()
+        self.state_joint_extrema = {}
+        self.incomplete_joint_samples = set()
+        self.last_configuration_state = None
+        self.last_configuration_time = 0.0
+        for key, msg, topic in (
+            ("joints", JointState, "/joint_states"),
+            ("state", ControllerState, PREFIX + "/controller_state"),
+            ("contacts", ContactForces, PREFIX + "/contact_forces"),
+            ("odom", Odometry, "/odometry/robot"),
+            ("arm", CartesianTask, PREFIX + "/kinova_end_effector"),
+        ):
+            self.node.create_subscription(msg, topic, lambda value, k=key: self.update(k, value),
+                                          qos_profile_sensor_data)
+        self.reference = self.node.create_publisher(Cartesian, PREFIX + "/reference/kinova_end_effector", 1)
+        self.walk = self.node.create_publisher(Twist, PREFIX + "/twist", 1)
+
+    def update(self, key, value):
+        self.latest[key] = value
+        if key == "state" and (not self.states or self.states[-1] != value.current_state):
+            self.states.append(value.current_state)
+            emit("state", state=value.current_state, mode=value.current_mode)
+        if key != "joints":
+            return
+
+        self.joint_names = set(value.name)
+        state = self.latest.get("state")
+        state_name = state.current_state if state else "INITIALIZING"
+        observed = set()
+        for name, pos, vel, effort in zip(value.name, value.position, value.velocity, value.effort):
+            if name not in ARM_NAMES or not all(map(math.isfinite, (pos, vel, effort))):
+                continue
+            observed.add(name)
+            extrema = self.state_joint_extrema.setdefault(state_name, {}).setdefault(
+                name, [pos, pos, 0.0, 0.0])
+            extrema[:] = [min(extrema[0], pos), max(extrema[1], pos),
+                          max(extrema[2], abs(vel)), max(extrema[3], abs(effort))]
+        if state_name in CONTROLLED_STATES:
+            self.incomplete_joint_samples.update((state_name, name) for name in ARM_NAMES - observed)
+        if len(value.name) == len(value.position) and len(value.name) == 16:
+            stamp = stamp_seconds(value.header.stamp)
+            if state_name != self.last_configuration_state or stamp - self.last_configuration_time >= 0.04:
+                self.last_configuration_state = state_name
+                self.last_configuration_time = stamp
+                emit("joint_configuration", state=state_name, sim_seconds=stamp,
+                     positions=dict(zip(value.name, value.position)))
+
+    def spin_until(self, predicate, timeout, label):
+        deadline = time.monotonic() + timeout
+        while not predicate() and time.monotonic() < deadline:
+            rclpy.spin_once(self.node, timeout_sec=0.1)
+        if not predicate():
+            raise RuntimeError(f"Timed out: {label}")
+
+    def command(self, name):
+        client = self.node.create_client(Trigger, PREFIX + "/" + name)
+        if not client.wait_for_service(timeout_sec=15):
+            raise RuntimeError(f"Missing service {name}")
+        start_wall = time.monotonic()
+        start_sim = stamp_seconds(self.latest["state"].header.stamp)
+        future = client.call_async(Trigger.Request())
+        self.spin_until(future.done, 70, name)
+        value = future.result()
+        emit("service", name=name, success=value.success, message=value.message,
+             wall_seconds=time.monotonic() - start_wall,
+             sim_seconds=stamp_seconds(self.latest["state"].header.stamp) - start_sim)
+        return value.success
+
+    def check_arm_mode_guard(self):
+        client = self.node.create_client(String, PREFIX + "/set_control_mode")
+        assert client.wait_for_service(timeout_sec=10)
+        for name in ("MPC", "EXT"):
+            request = String.Request()
+            request.data = name
+            future = client.call_async(request)
+            self.spin_until(future.done, 10, name)
+            response = future.result()
+            emit("mode_request", mode=name, success=response.success)
+            assert not response.success
+        topics = dict(self.node.get_topic_names_and_types())
+        assert PREFIX + "/mpc_observation" not in topics
+
+    def check_rejected_references(self):
+        hold = xyz(self.latest["arm"].pose_reference.position)
+        for label in ("wrong_frame", "zero_orientation", "stale_stamp", "beyond_chain_reach", "inside_base_collision"):
+            command = Cartesian()
+            command.header.frame_id = "odom" if label == "wrong_frame" else "base_link"
+            current_stamp = self.latest["state"].header.stamp
+            command.header.stamp.sec = current_stamp.sec - (1 if label == "stale_stamp" else 0)
+            command.header.stamp.nanosec = current_stamp.nanosec
+            command.pose.orientation.w = 0.0 if label == "zero_orientation" else 1.0
+            if label != "inside_base_collision":
+                command.pose.position.x, command.pose.position.y, command.pose.position.z = hold
+                command.pose.position.x += 1.0 if label == "beyond_chain_reach" else 0.02
+            self.reference.publish(command)
+            start = stamp_seconds(self.latest["state"].header.stamp)
+            self.spin_until(lambda: stamp_seconds(self.latest["state"].header.stamp) >= start + 0.15,
+                            8, label)
+            actual_reference = xyz(self.latest["arm"].pose_reference.position)
+            unchanged = math.dist(hold, actual_reference) < 1e-8
+            emit("rejected_reference", case=label, unchanged=unchanged)
+            assert unchanged, f"Arm applied {label} command"
+
+    def trace(self, seconds, *, velocity=0.0, arm_target=None, require_contacts=True):
+        state = self.latest["state"]
+        start_sim = stamp_seconds(state.header.stamp)
+        deadline = time.monotonic() + 45
+        next_sample = 0.0
+        swing_feet = set()
+        position_errors = []
+        while stamp_seconds(self.latest["state"].header.stamp) - start_sim < seconds:
+            if time.monotonic() > deadline:
+                raise RuntimeError("Simulation clock did not progress")
+            rclpy.spin_once(self.node, timeout_sec=0.015)
+            elapsed = stamp_seconds(self.latest["state"].header.stamp) - start_sim
+            if self.latest["state"].current_state != "ACTIVE":
+                raise RuntimeError(f"Robot left ACTIVE during trace: {self.latest['state'].current_state}")
+            if elapsed < next_sample:
+                continue
+            contacts = self.latest["contacts"]
+            if require_contacts and velocity == 0.0:
+                assert len(contacts.contact) == 4 and all(contacts.contact), "A support contact was lost during stance"
+            swing_feet.update(name for name, landed in zip(contacts.name, contacts.contact) if not landed)
+            next_sample = elapsed + 0.04
+            if arm_target is not None:
+                # A 2 cm smooth translation, centred on the measured rest pose.
+                reference = Cartesian()
+                reference.header.stamp = self.latest["state"].header.stamp
+                reference.header.frame_id = "base_link"
+                offset = 0.01 * (1.0 - math.cos(math.pi * min(elapsed, 2.0) / 2.0))
+                reference.pose.position.x = arm_target[0] + offset
+                reference.pose.position.y = arm_target[1]
+                reference.pose.position.z = arm_target[2]
+                reference.pose.orientation.w = 1.0
+                self.reference.publish(reference)
+            twist = Twist()
+            twist.linear.x = velocity
+            self.walk.publish(twist)
+            arm = self.latest.get("arm")
+            odom = self.latest.get("odom")
+            joints = self.latest.get("joints")
+            arm_joint_samples = {
+                name: [position, speed, effort]
+                for name, position, speed, effort in zip(joints.name, joints.position, joints.velocity, joints.effort)
+                if name in ARM_NAMES
+            } if joints else {}
+            if arm_target is not None and arm is not None:
+                position_errors.append(math.dist(xyz(arm.pose_reference.position), xyz(arm.pose_actual.position)))
+            emit("sample", sim_seconds=elapsed, velocity_command=velocity, arm_joints=arm_joint_samples,
+                 arm_velocity=xyz(arm.twist_actual.linear) if arm else None,
+                 arm_actual=xyz(arm.pose_actual.position) if arm else None,
+                 arm_reference=xyz(arm.pose_reference.position) if arm else None,
+                 base_position=xyz(odom.pose.pose.position) if odom else None,
+                 base_orientation=[odom.pose.pose.orientation.x, odom.pose.pose.orientation.y,
+                                   odom.pose.pose.orientation.z, odom.pose.pose.orientation.w] if odom else None,
+                 contacts=dict(zip(contacts.name, contacts.contact)),
+                 desired_contacts=dict(zip(contacts.name, contacts.des_contact)))
+        if position_errors:
+            emit("tracking_distribution", count=len(position_errors), maximum=max(position_errors),
+                 rms=math.sqrt(sum(error * error for error in position_errors) / len(position_errors)))
+        return swing_feet
+
+
+def stamp_seconds(stamp):
+    return stamp.sec + stamp.nanosec * 1e-9
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--urdf", type=Path, required=True)
+    parser.add_argument("--case", choices=("stationary", "walking", "restart"), required=True)
+    args = parser.parse_args()
+    limits = arm_limits(args.urdf.read_text())
+    rclpy.init()
+    probe = Probe()
+    try:
+        probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm"}
+                         and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
+        assert len(probe.joint_names) == 16 and ARM_NAMES <= probe.joint_names
+        assert probe.command("stand_up"), "Stand-up service failed"
+        probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE")
+        probe.check_arm_mode_guard()
+        resting = xyz(probe.latest["arm"].pose_actual.position)
+        probe.trace(2.0)
+        initial = xyz(probe.latest["arm"].pose_actual.position)
+        assert math.hypot(*initial) > 0.05, "Cartesian telemetry retained its default origin"
+        drift = math.dist(resting, initial)
+        emit("stance_drift", metres=drift)
+        assert drift <= 0.02, "Arm drift exceeded the proposed 2 cm motion before command"
+        probe.check_rejected_references()
+
+        walking = args.case == "walking"
+        base_start = xyz(probe.latest["odom"].pose.pose.position)
+        swing_feet = probe.trace(5.0, arm_target=initial, velocity=0.05 if walking else 0.0)
+        final = xyz(probe.latest["arm"].pose_actual.position)
+        target = [initial[0] + 0.02, initial[1], initial[2]]
+        error = math.dist(final, target)
+        emit("movement", initial=initial, final=final, target=target, error=error)
+        assert error <= 0.01 and final[0] - initial[0] >= 0.01, "Arm motion or final error failed"
+        if walking:
+            base_end = xyz(probe.latest["odom"].pose.pose.position)
+            distance = math.dist(base_start[:2], base_end[:2])
+            emit("walking", planar_displacement=distance, swing_feet=sorted(swing_feet))
+            assert distance >= 0.03 and swing_feet, "No measured WPG locomotion during tracking"
+            probe.trace(1.0, require_contacts=False)
+
+        probe.trace(1.0)
+        hold = xyz(probe.latest["arm"].pose_reference.position)
+        probe.trace(0.7, arm_target=initial)
+        after_replay = xyz(probe.latest["arm"].pose_reference.position)
+        emit("arm_loss_hold", held_reference=hold, after_resumed_stream=after_replay)
+        assert math.dist(hold, after_replay) < 1e-8, "An expired arm stream resumed without rearm"
+
+        if args.case == "restart":
+            assert probe.command("emergency_stop"), "Emergency stop service failed"
+            probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "IDLE after stop")
+            for _ in range(10):
+                reference = Cartesian()
+                reference.header.frame_id = "base_link"
+                reference.header.stamp = probe.latest["state"].header.stamp
+                reference.pose.position.x, reference.pose.position.y, reference.pose.position.z = target
+                reference.pose.orientation.w = 1.0
+                probe.reference.publish(reference)
+                rclpy.spin_once(probe.node, timeout_sec=0.05)
+                assert probe.latest["state"].current_state == "IDLE", "Arm stream reactivated the stopped robot"
+            assert probe.command("stand_up"), "Explicit restart stand-up failed"
+            probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE after restart")
+            resting = xyz(probe.latest["arm"].pose_actual.position)
+            probe.trace(2.0)
+            drift = math.dist(resting, xyz(probe.latest["arm"].pose_actual.position))
+            emit("restart", active=True, hold_drift=drift)
+            assert drift <= 0.02, "Restart did not recover stationary arm hold"
+
+        assert probe.command("stand_down"), "Stand-down service failed"
+        probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
+    finally:
+        probe.walk.publish(Twist())
+        failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples)
+        emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
+             incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
+        probe.node.destroy_node()
+        rclpy.shutdown()
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
