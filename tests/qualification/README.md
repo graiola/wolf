@@ -211,3 +211,7 @@ fixed-base wrench demand and the floating-base and leg-effort response.
 Independent finite differences check the tool-position cost gradient and
 momentum velocity Jacobian. These are native model checks. The review
 candidate still requires a coupled planner and controller to qualify MPC.
+
+Set `WOLF_QUALIFICATION_REVISION` to the full WoLF SHA when testing a pinned
+image. The runner checks the installed image's source receipt before creating
+the trial directory.

@@ -19,6 +19,17 @@ if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
     fi
     planner_args=(launch_planner:=true planner_type:="$WOLF_LEGACY_PLANNER" planner_autostart:=true)
 fi
+if [[ -n "${WOLF_QUALIFICATION_REVISION:-}" ]]; then
+    python3 - "$WOLF_QUALIFICATION_REVISION" <<'PYREVISION'
+import json
+from pathlib import Path
+import sys
+
+actual = json.loads(Path("/usr/share/wolf/source-revisions.json").read_text())["wolf_revision"]
+if actual != sys.argv[1]:
+    raise SystemExit(f"Qualification requires {sys.argv[1]}, but the image contains {actual}")
+PYREVISION
+fi
 mkdir -- "$2"
 cd -- "$2"
 
@@ -57,6 +68,8 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf \
         --drop-metres "${WOLF_CONTACT_DROP_METRES:-0}" --recess-foot "${WOLF_CONTACT_RECESS_FOOT:-lf_foot}"
     sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
+    (cd "$here" && sha256sum contact_truth/prepare_world.py contact_truth/record_estimates.py) \
+        >> qualification-tool-digests.txt
     world_args=(world_file:="$PWD/contact-world.sdf")
     if [[ "${WOLF_CONTACT_REQUIRE_MEASURED:-}" == 1 ]]; then
         world_args+=(wpg_require_measured_touchdown:=true)
