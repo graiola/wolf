@@ -63,6 +63,9 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     recorder_pids+=("$!")
     python3 -u "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
+    if [[ "${WOLF_CONTACT_DISPLACED_RESTART:-}" == 1 ]]; then
+        probe_args+=(--displaced-restart)
+    fi
     if [[ "${WOLF_CONTACT_MID_TROT_DOWN:-}" == 1 ]]; then
         probe_args+=(--mid-trot-stand-down)
     fi

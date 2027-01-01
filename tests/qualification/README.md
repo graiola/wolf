@@ -150,8 +150,10 @@ set qualification tolerances.
 
 Set `WOLF_CONTACT_MID_TROT_DOWN=1` for the extra stand-down trial. The probe
 requests stand-down while a planned foot is in swing and records that
-request's timestamp and foot names. The estimates trace also records waist
-height and height reference so support before lowering can be checked.
+request's timestamp and foot names. The estimates trace also records the
+simulation-stamped waist height reference when provided by the controller
+telemetry overlay. Use it to compare confirmed support against the onset of
+the lowering reference.
 
 The test-only world generator accepts `WOLF_CONTACT_DROP_METRES` in the
 runner. A nonzero value replaces the infinite plane with a flat floor and a
@@ -159,3 +161,7 @@ recessed tile below the left forefoot path. The default of zero keeps the
 flat world. The generated SDF records the actual terrain geometry. Treat a
 recess trial as a recovery result only if the foot approached the tile and
 the trace showed the intended late or absent contact.
+
+Set `WOLF_CONTACT_DISPLACED_RESTART=1` with `restart` or `leg-only` to
+require at least 60 mm of measured Gazebo displacement and all four feet
+swinging before the emergency stop and explicit restart.

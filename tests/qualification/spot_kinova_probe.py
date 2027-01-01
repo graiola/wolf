@@ -381,7 +381,21 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False):
+def displace_before_stop(probe, truth):
+    probe.spin_until(lambda: truth.latest is not None, 10, "Gazebo model pose before displacement")
+    initial = truth.latest
+    swing_feet = probe.trace(3.0, velocity=0.05)
+    probe.trace(1.0, require_contacts=False)
+    final = truth.latest
+    distance = math.dist(initial["position"][:2], final["position"][:2])
+    emit("displacement_before_stop", planar_metres=distance,
+         initial_sim_seconds=initial["sim_seconds"], final_sim_seconds=final["sim_seconds"],
+         swing_feet=sorted(swing_feet))
+    assert final["sim_seconds"] > initial["sim_seconds"] and distance >= 0.06, "Base did not displace"
+    assert len(swing_feet) == 4, "Not all four feet swung during the displacement"
+
+
+def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False, displaced_truth=None):
     probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "waist", "com",
                                                   "legacy_observation"},
                      90, "leg-only telemetry and legacy MPC observation")
@@ -406,6 +420,13 @@ def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False):
     assert len(observation.state.value) == len(observation.input.value) == 24, "Legacy MPC dimensions changed"
     assert all(map(math.isfinite, [*observation.state.value, *observation.input.value]))
     emit("legacy_observation", state_dimensions=24, input_dimensions=24, joints=sorted(probe.joint_names))
+    if displaced_truth:
+        displace_before_stop(probe, displaced_truth)
+        assert probe.command("emergency_stop"), "Leg-only emergency stop failed"
+        probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "IDLE after stop")
+        assert probe.command("stand_up"), "Leg-only restart failed after displacement"
+        probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe leg-only restart")
+        probe.trace(2.0)
     if mid_trot:
         probe.start_trot_for_stand_down()
     assert probe.command("stand_down"), "Leg-only stand-down service failed"
@@ -420,6 +441,7 @@ def main():
     parser.add_argument("--require-ext", action="store_true")
     parser.add_argument("--walk-leg-only", action="store_true")
     parser.add_argument("--mid-trot-stand-down", action="store_true")
+    parser.add_argument("--displaced-restart", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
@@ -429,16 +451,19 @@ def main():
         parser.error("--walk-leg-only requires the leg-only WPG case")
     if args.mid_trot_stand_down and not (args.walk_leg_only or args.case == "walking"):
         parser.error("--mid-trot-stand-down requires a WPG walking trial")
+    if args.displaced_restart and not (args.walk_leg_only or args.case == "restart"):
+        parser.error("--displaced-restart requires the leg-only WPG or arm restart case")
     if not leg_only and args.urdf is None:
         parser.error("--urdf is required for Spot+Kinova trials")
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
     failures = []
     rclpy.init()
     probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic)
-    truth = GazeboPoseStream() if args.case == "walking" else None
+    truth = GazeboPoseStream() if args.case == "walking" or args.displaced_restart else None
     try:
         if leg_only:
-            check_leg_only(probe, require_ext=args.require_ext, walk=args.walk_leg_only, mid_trot=args.mid_trot_stand_down)
+            check_leg_only(probe, require_ext=args.require_ext, walk=args.walk_leg_only,
+                           mid_trot=args.mid_trot_stand_down, displaced_truth=truth if args.displaced_restart else None)
             return 0
         probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
@@ -501,6 +526,8 @@ def main():
             assert math.dist(hold, after_replay) < 1e-8, "An expired arm stream resumed without rearm"
 
         if args.case == "restart":
+            if args.displaced_restart:
+                displace_before_stop(probe, truth)
             assert probe.command("emergency_stop"), "Emergency stop service failed"
             probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "IDLE after stop")
             for _ in range(10):

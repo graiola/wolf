@@ -66,7 +66,7 @@ def match_edges(actual, estimated, window_ns):
 def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
     channels = {
         kind: epochs((row["stamp_ns"], row) for row in telemetry if row["kind"] == kind)
-        for kind in ("contacts", "normal", "state", "support")
+        for kind in ("contacts", "normal", "state", "support", "waist")
     }
     counts = {foot: dict(matched=0, truth_unavailable=0, estimate_unavailable=0, false_support=0,
                          missed_support=0, truth_contact=0, truth_no_contact=0,
@@ -99,7 +99,9 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
             support = matches["support"]
             terrain = matches["normal"]
             state = matches["state"]
-            sample = {"epoch": epoch, "stamp_ns": stamp, "state": state["state"] if state else None, "feet": {}}
+            waist = matches["waist"]
+            sample = {"epoch": epoch, "stamp_ns": stamp, "state": state["state"] if state else None,
+                      "waist_height_reference_m": waist["height_ref"] if waist else None, "feet": {}}
             # Credit only the span between consecutive observed heartbeats.
             step_ns = stamps[index + 1] - stamp if index + 1 < len(stamps) else 0
             for foot, truth_value in zip(FEET, truth_epoch[stamp], strict=True):
@@ -107,6 +109,7 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
                 estimate = contacts["feet"].get(foot) if contacts else None
                 estimated = estimate["estimated"] if estimate else None
                 selected = support["feet"].get(foot) if support else None
+                desired_force = estimate.get("desired_force_world_n") if estimate else None
                 sample["feet"][foot] = {
                     "truth": None if truth_value < 0 else bool(truth_value),
                     "estimated": estimated,
@@ -114,6 +117,8 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
                     "selected_support": selected,
                     "estimated_normal_force_n": sum(a * b for a, b in zip(
                         estimate["force_world_n"], terrain["xyz"], strict=True)) if estimate and terrain else None,
+                    "desired_normal_force_n": sum(a * b for a, b in zip(
+                        desired_force, terrain["xyz"], strict=True)) if desired_force and terrain else None,
                 }
                 if previous is not None and stamp - previous["stamp_ns"] == SAMPLE_NS:
                     for key in ("truth", "estimated"):
