@@ -53,6 +53,28 @@ class LimitsTest(unittest.TestCase):
         reset["controller_states"] = {}
         self.assertEqual(replay(MODEL, [reset, summary]), [])
 
+    def test_fault_replay_requires_all_four_zero_efforts(self):
+        samples = copy.deepcopy(SAFE)
+        del samples["STANDING_DOWN"]
+        summary = {"event": "summary", "state_joint_extrema": samples}
+        attempts = (
+            {"event": "coupled_policy_dropout", "state": "IDLE"},
+            {"event": "missed_touchdown_fault", "idle": True},
+        )
+        for fault in attempts:
+            with self.subTest(fault=fault["event"]):
+                self.assertEqual(len(replay(MODEL, [fault, summary])), 4)
+                fault["commanded_arm_efforts"] = dict.fromkeys(ARM_JOINTS, 0.0)
+                self.assertEqual(replay(MODEL, [fault, summary]), [])
+
+    def test_requested_park_requires_four_joint_extrema(self):
+        samples = copy.deepcopy(SAFE)
+        del samples["PARKED"]
+        self.assertEqual(evaluate(arm_limits(MODEL), samples), [])
+        failures = evaluate(arm_limits(MODEL), samples, require_park=True)
+        self.assertEqual({failure["joint"] for failure in failures}, set(ARM_JOINTS))
+
+
 
 if __name__ == "__main__":
     unittest.main()

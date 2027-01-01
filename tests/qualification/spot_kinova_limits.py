@@ -73,8 +73,19 @@ def replay(urdf, trace):
         )
         for record in trace
     )
+    verified_fault = False
+    for record in trace:
+        terminal_fault = (
+            (record["event"] == "coupled_policy_dropout" and record.get("state") == "IDLE") or
+            (record["event"] == "missed_touchdown_fault" and record.get("idle") is True)
+        )
+        if terminal_fault:
+            efforts = record.get("commanded_arm_efforts", {})
+            if set(efforts) == set(ARM_JOINTS) and all(torque == 0.0 for torque in efforts.values()):
+                verified_fault = True
+                break
     return evaluate(limits, summary["state_joint_extrema"], summary.get("incomplete_joint_samples", ()),
-                    allowed_absent=("STANDING_DOWN",) if reset_during_active else (),
+                    allowed_absent=("STANDING_DOWN",) if reset_during_active or verified_fault else (),
                     require_park="PARKED" in summary.get("states", ()))
 
 
