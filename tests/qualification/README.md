@@ -247,6 +247,10 @@ fault uses the unpowered recovery path.
 Use `WOLF_POWERED_PARK=1` in a stationary qualification run with measured
 contact and the truth observer enabled. The probe verifies powered hold,
 restart, another park, and zero arm effort after an emergency stop.
+Set `WOLF_POWERED_PARK_TRANSITION_FAULT=1` for the separate late stand-down
+fault scenario. The probe lifts the simulated base away from the floor
+before the ramp completes and requires an interrupted service response,
+unpowered IDLE and four zero arm-effort commands.
 
 Use the paired Jazzy/Harmonic application with the version 3 Spot+Kinova
 profile. Run `stationary` and `walking` separately with
