@@ -105,3 +105,45 @@ representation. It does not activate either MPC planner.
 ```bash
 python3 tests/qualification/spot_kinova_centroidal_preflight.py /evidence/stationary/spot-kinova.urdf
 ```
+
+## Gazebo foot contact comparison
+
+The flat Spot test world can publish an explicit per-foot physics label at
+250 Hz. Build the observer inside the chosen Jazzy app and use its absolute
+library path when running the existing scenarios.
+
+```bash
+cmake -S /qualification/contact_truth -B /evidence/contact-build
+cmake --build /evidence/contact-build -j2
+export WOLF_CONTACT_TRUTH_LIB=/evidence/contact-build/libwolf_qualification_contact_truth.so
+bash /qualification/run_spot_kinova.sh leg-only /evidence/spot-contact-baseline
+bash /qualification/run_spot_kinova.sh walking /evidence/spot-kinova-contact
+python3 /qualification/contact_truth/compare.py /evidence/spot-contact-baseline \
+  --start START_SIM_SECONDS --end END_SIM_SECONDS --aligned /evidence/spot-aligned.jsonl
+```
+
+The leg-only case adds a 5-second WPG trot when the observer is enabled and
+records the absolute timestamps in `contact_baseline_trot` and
+`contact_baseline_trot_end`. The combined walking trace records the corresponding
+Gazebo timestamps under `walking`. The runner stores the world and observer
+library digests with the exact source revisions.
+
+The labels follow left-front, left-hind, right-front and right-hind. A value of
+one means Gazebo reported a collision between the named Spot foot and the
+flat ground model, including contact points carrying little or no force.
+Zero means the collision sensor data is present and contains no matching
+contact. Minus one identifies unavailable collision sensor data. The test
+world loads Gazebo's Contact system after UserCommands so it observes the
+spawned model. The observer publishes only on Gazebo Transport. WoLF keeps
+its model-derived estimates and receives no truth inputs.
+
+The recorder preserves ROS simulation timestamps, estimated contact, planned
+gait state, world force, terrain normal, controller state and, when available,
+the inverse dynamics support selection. The last stream is enabled with
+`WOLF_PROFILE_SUPPORT_SELECTION=1` on controller revisions that support it.
+The report joins by foot name, clock epoch and nearest simulation timestamp
+within 3 ms. It reports absent samples separately and counts unsupported WBC
+time only between consecutive truth heartbeats. Touchdown and liftoff use
+one-to-one edge matches with an 80 ms diagnostic pairing window. Unmatched
+edges remain visible. These windows define comparison mechanics and do not
+set qualification tolerances.

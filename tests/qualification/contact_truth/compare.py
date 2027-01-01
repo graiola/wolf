@@ -1,0 +1,184 @@
+"""Align flat-world ground contact and WoLF estimates by simulation time."""
+
+import argparse
+from bisect import bisect_left
+import json
+from pathlib import Path
+
+
+FEET = ("lf_foot", "lh_foot", "rf_foot", "rh_foot")
+SAMPLE_NS = 4_000_000
+
+
+def rows(path):
+    with path.open() as stream:
+        return [json.loads(line) for line in stream if line.strip()]
+
+
+def epochs(samples):
+    result = []
+    previous = None
+    for stamp, value in samples:
+        if previous is None or stamp < previous:
+            result.append({})
+        result[-1][stamp] = value
+        previous = stamp
+    return result
+
+
+def truth_samples(path):
+    for message in rows(path):
+        stamp = message["header"].get("stamp", {})
+        data = message["data"]
+        if len(data) != len(FEET) or any(status not in (-1, 0, 1) for status in data):
+            raise ValueError(f"invalid Gazebo foot contact sample {message}")
+        yield int(stamp.get("sec", 0)) * 1_000_000_000 + int(stamp.get("nsec", 0)), data
+
+
+def nearby(stamps, values, stamp, tolerance):
+    index = bisect_left(stamps, stamp)
+    choices = stamps[max(index - 1, 0):index + 1]
+    if not choices:
+        return None
+    closest = min(choices, key=lambda candidate: abs(stamp - candidate))
+    return values[closest] if abs(stamp - closest) <= tolerance else None
+
+
+def match_edges(actual, estimated, window_ns):
+    """Match events in temporal order, within less than half a swing period."""
+    delays = []
+    missing = 0
+    extras = 0
+    index = 0
+    for stamp in actual:
+        while index < len(estimated) and estimated[index] < stamp - window_ns:
+            index += 1
+            extras += 1
+        if index == len(estimated) or estimated[index] > stamp + window_ns:
+            missing += 1
+            continue
+        delays.append(round((estimated[index] - stamp) / 1e6, 3))
+        index += 1
+    return {"delay_ms": delays, "unmatched_truth": missing,
+            "unmatched_estimates": extras + len(estimated) - index}
+
+
+def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
+    channels = {
+        kind: epochs((row["stamp_ns"], row) for row in telemetry if row["kind"] == kind)
+        for kind in ("contacts", "normal", "state", "support")
+    }
+    counts = {foot: dict(matched=0, truth_unavailable=0, estimate_unavailable=0, false_support=0,
+                         missed_support=0, truth_contact=0, truth_no_contact=0,
+                         support_unavailable=0, unsupported_wbc_ns=0)
+              for foot in FEET}
+    edges = {
+        foot: {kind: {"delay_ms": [], "unmatched_truth": 0, "unmatched_estimates": 0}
+               for kind in ("touchdown", "liftoff")}
+        for foot in FEET
+    }
+    covered = []
+    recorded_epochs = 0
+    for epoch, truth_epoch in enumerate(truth):
+        values = {kind: data[epoch] if epoch < len(data) else {} for kind, data in channels.items()}
+        timestamps = {kind: sorted(data) for kind, data in values.items()}
+        stamps = [stamp for stamp in sorted(truth_epoch) if start <= stamp < end]
+        if not stamps:
+            continue
+        recorded_epochs += 1
+        covered.append({"epoch": epoch, "start_ns": stamps[0], "end_ns": stamps[-1],
+                        "missing_truth_heartbeats": sum(
+                            max(0, (current - previous) // SAMPLE_NS - 1)
+                            for previous, current in zip(stamps, stamps[1:]))})
+        previous = None
+        transitions = {foot: {key: {True: [], False: []} for key in ("truth", "estimated")}
+                       for foot in FEET}
+        for index, stamp in enumerate(stamps):
+            matches = {kind: nearby(timestamps[kind], values[kind], stamp, tolerance) for kind in channels}
+            contacts = matches["contacts"]
+            support = matches["support"]
+            terrain = matches["normal"]
+            state = matches["state"]
+            sample = {"epoch": epoch, "stamp_ns": stamp, "state": state["state"] if state else None, "feet": {}}
+            # Credit only the span between consecutive observed heartbeats.
+            step_ns = stamps[index + 1] - stamp if index + 1 < len(stamps) else 0
+            for foot, truth_value in zip(FEET, truth_epoch[stamp], strict=True):
+                count = counts[foot]
+                estimate = contacts["feet"].get(foot) if contacts else None
+                estimated = estimate["estimated"] if estimate else None
+                selected = support["feet"].get(foot) if support else None
+                sample["feet"][foot] = {
+                    "truth": None if truth_value < 0 else bool(truth_value),
+                    "estimated": estimated,
+                    "planned": estimate["planned"] if estimate else None,
+                    "selected_support": selected,
+                    "estimated_normal_force_n": sum(a * b for a, b in zip(
+                        estimate["force_world_n"], terrain["xyz"], strict=True)) if estimate and terrain else None,
+                }
+                if previous is not None and stamp - previous["stamp_ns"] == SAMPLE_NS:
+                    for key in ("truth", "estimated"):
+                        before = previous["feet"][foot][key]
+                        after = sample["feet"][foot][key]
+                        if before is not None and after is not None and after != before:
+                            transitions[foot][key][after].append(stamp)
+                count["truth_unavailable"] += truth_value < 0
+                count["estimate_unavailable"] += estimated is None
+                count["support_unavailable"] += selected is None
+                if selected is True and truth_value == 0 and step_ns == SAMPLE_NS:
+                    count["unsupported_wbc_ns"] += step_ns
+                if estimated is None or truth_value < 0:
+                    continue
+                count["matched"] += 1
+                count["truth_contact"] += truth_value == 1
+                count["truth_no_contact"] += truth_value == 0
+                count["false_support"] += estimated and truth_value == 0
+                count["missed_support"] += not estimated and truth_value == 1
+            if previous is not None and stamp - previous["stamp_ns"] != SAMPLE_NS:
+                sample["truth_gap_before"] = True
+            if aligned is not None:
+                print(json.dumps(sample, separators=(",", ":"), allow_nan=False), file=aligned)
+            previous = sample
+        for foot, streams in transitions.items():
+            for kind, landing in (("touchdown", True), ("liftoff", False)):
+                result = match_edges(streams["truth"][landing], streams["estimated"][landing], edge_window)
+                edges[foot][kind]["delay_ms"].extend(result["delay_ms"])
+                for key in ("unmatched_truth", "unmatched_estimates"):
+                    edges[foot][kind][key] += result[key]
+    if not recorded_epochs or not any(count["matched"] for count in counts.values()):
+        raise ValueError("the selected time window has no comparable contact samples")
+    nsamples = sum(len([stamp for stamp in epoch if start <= stamp < end]) for epoch in truth)
+    for foot, count in counts.items():
+        if count["support_unavailable"] == nsamples:
+            count["unsupported_wbc_ns"] = None
+        count.update(edges[foot])
+    return {"tolerance_ns": tolerance, "edge_window_ns": edge_window, "epochs": covered,
+            "telemetry_epochs": {kind: len(data) for kind, data in channels.items()}, "feet": counts}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--start", type=float, default=0.0, help="first included simulation second")
+    parser.add_argument("--end", type=float, help="first excluded simulation second")
+    parser.add_argument("--tolerance-ms", type=float, default=3.0)
+    parser.add_argument("--edge-window-ms", type=float, default=80.0)
+    parser.add_argument("--aligned", type=Path)
+    args = parser.parse_args()
+    start = round(args.start * 1e9)
+    end = round(args.end * 1e9) if args.end is not None else float("inf")
+    tolerance = round(args.tolerance_ms * 1e6)
+    edge_window = round(args.edge_window_ms * 1e6)
+    if not 0 <= tolerance <= SAMPLE_NS or start >= end or edge_window <= 0:
+        parser.error("require an increasing time window and timestamp tolerance within one truth heartbeat")
+    truth = epochs(truth_samples(args.directory / "contact-truth.jsonl"))
+    telemetry = rows(args.directory / "contact-estimates.jsonl")
+    if args.aligned is None:
+        result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=None)
+    else:
+        with args.aligned.open("x") as stream:
+            result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=stream)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

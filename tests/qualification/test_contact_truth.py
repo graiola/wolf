@@ -1,0 +1,48 @@
+"""Check clock isolation and missing-sample accounting in the contact comparison."""
+
+import io
+import json
+import unittest
+
+from contact_truth.compare import FEET, SAMPLE_NS, epochs, match_edges, report
+
+
+def controller_contact(stamp, contact):
+    return {"stamp_ns": stamp, "kind": "contacts", "feet": {
+        foot: {"estimated": contact, "planned": True, "force_world_n": [0.0, 0.0, 30.0]}
+        for foot in FEET
+    }}
+
+
+class ContactTruthComparisonTest(unittest.TestCase):
+    def test_reset_does_not_match_an_earlier_controller_epoch(self):
+        truth = epochs([(0, [0] * 4), (SAMPLE_NS, [0] * 4), (0, [1] * 4)])
+        estimates = [controller_contact(0, True), controller_contact(SAMPLE_NS, False)]
+        aligned = io.StringIO()
+        result = report(truth, estimates, start=0, end=2 * SAMPLE_NS,
+                        tolerance=0, edge_window=SAMPLE_NS, aligned=aligned)
+        self.assertEqual(len(result["epochs"]), 2)
+        self.assertEqual(result["feet"]["lf_foot"]["false_support"], 1)
+        self.assertEqual(result["feet"]["lf_foot"]["estimate_unavailable"], 1)
+        self.assertIsNone(result["feet"]["lf_foot"]["unsupported_wbc_ns"])
+        self.assertIsNone(json.loads(aligned.getvalue().splitlines()[-1])["feet"]["lf_foot"]["estimated"])
+
+    def test_missing_truth_does_not_accrue_unsupported_duration(self):
+        truth = epochs([(0, [0] * 4), (2 * SAMPLE_NS, [-1] * 4), (3 * SAMPLE_NS, [0] * 4),
+                        (4 * SAMPLE_NS, [1] * 4)])
+        estimates = [controller_contact(0, True)]
+        estimates.extend({"stamp_ns": stamp, "kind": "support", "feet": dict.fromkeys(FEET, True)}
+                         for stamp in (0, 2 * SAMPLE_NS, 3 * SAMPLE_NS))
+        result = report(truth, estimates, start=0, end=5 * SAMPLE_NS,
+                        tolerance=0, edge_window=SAMPLE_NS, aligned=None)
+        self.assertEqual(result["epochs"][0]["missing_truth_heartbeats"], 1)
+        self.assertEqual(result["feet"]["lf_foot"]["truth_unavailable"], 1)
+        self.assertEqual(result["feet"]["lf_foot"]["unsupported_wbc_ns"], SAMPLE_NS)
+
+    def test_edge_match_retains_unmatched_events(self):
+        self.assertEqual(match_edges([10, 28, 90], [1, 12, 70, 91], 3),
+                         {"delay_ms": [0.0, 0.0], "unmatched_truth": 1, "unmatched_estimates": 2})
+
+
+if __name__ == "__main__":
+    unittest.main()

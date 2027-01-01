@@ -164,6 +164,21 @@ class Probe:
             assert not value.success and rejection_reason in value.message, "Unexpected service acceptance or rejection"
         return value.success
 
+    def start_trot_for_stand_down(self):
+        deadline = time.monotonic() + 15.0
+        command = Twist()
+        command.linear.x = 0.05
+        while time.monotonic() < deadline:
+            self.walk.publish(command)
+            rclpy.spin_once(self.node, timeout_sec=0.01)
+            planned = self.latest["contacts"]
+            swing = [foot for foot, contact in zip(planned.name, planned.des_contact, strict=True)
+                     if foot.endswith("_foot") and not contact]
+            if swing:
+                emit("mid_trot_stand_down", sim_seconds=stamp_seconds(planned.header.stamp), swing=swing)
+                return
+        raise RuntimeError("No planned swing observed before stand-down")
+
     def check_arm_mode_guard(self):
         client = self.node.create_client(String, PREFIX + "/set_control_mode")
         assert client.wait_for_service(timeout_sec=10)
@@ -362,7 +377,7 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def check_leg_only(probe, *, require_ext):
+def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False):
     probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "waist", "com",
                                                   "legacy_observation"},
                      90, "leg-only telemetry and legacy MPC observation")
@@ -375,10 +390,20 @@ def check_leg_only(probe, *, require_ext):
     if require_ext:
         assert probe.latest["state"].current_mode == "EXT", "Paired MPC mode dropped during stance"
         emit("legacy_planner", mode="EXT")
+    if walk:
+        start_stamp = stamp_seconds(probe.latest["state"].header.stamp)
+        emit("contact_baseline_trot", start_sim_seconds=start_stamp)
+        swing_feet = probe.trace(5.0, velocity=0.05)
+        end_stamp = stamp_seconds(probe.latest["state"].header.stamp)
+        emit("contact_baseline_trot_end", end_sim_seconds=end_stamp, swing_feet=sorted(swing_feet))
+        probe.trace(2.0, require_contacts=False)
+        assert len(swing_feet) == 4, "Expected four estimated swing feet in the contact baseline"
     observation = probe.latest["legacy_observation"]
     assert len(observation.state.value) == len(observation.input.value) == 24, "Legacy MPC dimensions changed"
     assert all(map(math.isfinite, [*observation.state.value, *observation.input.value]))
     emit("legacy_observation", state_dimensions=24, input_dimensions=24, joints=sorted(probe.joint_names))
+    if mid_trot:
+        probe.start_trot_for_stand_down()
     assert probe.command("stand_down"), "Leg-only stand-down service failed"
     probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe leg-only IDLE")
 
@@ -389,11 +414,17 @@ def main():
     parser.add_argument("--urdf", type=Path)
     parser.add_argument("--odom-topic", default="/odometry/robot")
     parser.add_argument("--require-ext", action="store_true")
+    parser.add_argument("--walk-leg-only", action="store_true")
+    parser.add_argument("--mid-trot-stand-down", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
     if args.require_ext and not leg_only:
         parser.error("--require-ext requires the leg-only case")
+    if args.walk_leg_only and (not leg_only or args.require_ext):
+        parser.error("--walk-leg-only requires the leg-only WPG case")
+    if args.mid_trot_stand_down and not (args.walk_leg_only or args.case == "walking"):
+        parser.error("--mid-trot-stand-down requires a WPG walking trial")
     if not leg_only and args.urdf is None:
         parser.error("--urdf is required for Spot+Kinova trials")
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
@@ -403,7 +434,7 @@ def main():
     truth = GazeboPoseStream() if args.case == "walking" else None
     try:
         if leg_only:
-            check_leg_only(probe, require_ext=args.require_ext)
+            check_leg_only(probe, require_ext=args.require_ext, walk=args.walk_leg_only, mid_trot=args.mid_trot_stand_down)
             return 0
         probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
@@ -489,6 +520,8 @@ def main():
         if args.case == "clock":
             check_reset(probe)
         else:
+            if args.mid_trot_stand_down:
+                probe.start_trot_for_stand_down()
             assert probe.command("stand_down"), "Stand-down service failed"
             probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
             if args.case == "unpowered-rearm":

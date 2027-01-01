@@ -43,10 +43,40 @@ if [[ "$case_name" != leg-only ]]; then
     xacro "$description_share/robots/spot_kinova.srdf.xacro" > spot-kinova.srdf
     probe_args+=(--urdf spot-kinova.urdf)
 fi
+world_args=()
+recorder_pids=()
+if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
+    if [[ "$robot" != spot || -n "${WOLF_LEGACY_PLANNER:-}" || ! -f "$WOLF_CONTACT_TRUTH_LIB" ]]; then
+        printf 'WOLF_CONTACT_TRUTH_LIB requires Spot in WPG and a built contact truth plugin.\n' >&2
+        exit 2
+    fi
+    export WOLF_PROFILE_SUPPORT_SELECTION=1
+    plugin_dir=$(dirname -- "$(realpath -- "$WOLF_CONTACT_TRUTH_LIB")")
+    export GZ_SIM_SYSTEM_PLUGIN_PATH="$plugin_dir${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
+    utils_share="$(ros2 pkg prefix --share wolf_description_utils)"
+    python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf
+    sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
+    world_args=(world_file:="$PWD/contact-world.sdf")
+    stdbuf -oL gz topic -e --json-output -t /qualification/foot_contact_truth \
+        > contact-truth.jsonl 2>contact-truth.log &
+    recorder_pids+=("$!")
+    python3 -u "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
+    recorder_pids+=("$!")
+    if [[ "${WOLF_CONTACT_MID_TROT_DOWN:-}" == 1 ]]; then
+        probe_args+=(--mid-trot-stand-down)
+    fi
+    if [[ "$case_name" == leg-only ]]; then
+        probe_args+=(--walk-leg-only)
+    fi
+fi
 ros2 launch "${robot}_description" controller.launch.xml gazebo_gui:=false \
-    input_device:=none "${planner_args[@]}" "${arm_args[@]}" > launch.log 2>&1 &
+    input_device:=none "${planner_args[@]}" "${arm_args[@]}" "${world_args[@]}" > launch.log 2>&1 &
 launch_pid=$!
 cleanup() {
+    if ((${#recorder_pids[@]})); then
+        kill -TERM "${recorder_pids[@]}" 2>/dev/null || true
+        wait "${recorder_pids[@]}" 2>/dev/null || true
+    fi
     kill -INT "$launch_pid" 2>/dev/null || true
     for attempt in {1..50}; do
         kill -0 "$launch_pid" 2>/dev/null || break
@@ -65,6 +95,18 @@ timeout 15s ros2 control list_controllers > controllers.txt 2>&1 || true
 if LC_ALL=C grep -q 'Unable to find file.*kinova_description' launch.log; then
     printf 'Gazebo could not load the full Kinova geometry\n' >&2
     status=1
+fi
+if ((${#recorder_pids[@]})); then
+    for recorder in "${recorder_pids[@]}"; do
+        if ! kill -0 "$recorder" 2>/dev/null; then
+            printf 'A contact recorder exited during the trial.\n' >&2
+            status=1
+        fi
+    done
+    if [[ ! -s contact-truth.jsonl || ! -s contact-estimates.jsonl ]]; then
+        printf 'The contact trial produced an empty stream.\n' >&2
+        status=1
+    fi
 fi
 printf '%s\n' "$status" > exit-status
 exit "$status"
