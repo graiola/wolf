@@ -7,9 +7,12 @@ from pathlib import Path
 
 
 def grade_trot(summary, *, nominal_swing_ms):
-    expected = sum(
-        1 + (epoch["end_ns"] - epoch["start_ns"]) // 4_000_000 for epoch in summary["epochs"]
-    )
+    expected = summary.get("expected_heartbeats")
+    if expected is None:
+        expected = sum(
+            1 + (epoch["end_ns"] - epoch["start_ns"]) // 4_000_000 for epoch in summary["epochs"]
+        )
+    observed = summary.get("observed_heartbeats", expected)
     time_limit_ms = nominal_swing_ms / 4
     verdicts = {}
     for foot, metrics in summary["feet"].items():
@@ -23,7 +26,8 @@ def grade_trot(summary, *, nominal_swing_ms):
         unsupported = metrics.get("unsupported_wbc_ns")
         longest = metrics.get("longest_unsupported_wbc_ns")
         failures = []
-        if coverage < 0.995 or metrics["support_unavailable"] > 0.005 * expected:
+        support_coverage = (observed - metrics["support_unavailable"]) / expected if expected else 0
+        if coverage < 0.995 or support_coverage < 0.995:
             failures.append("telemetry coverage")
         if false_fraction is None or false_fraction > 0.10:
             failures.append("false support")
@@ -37,7 +41,7 @@ def grade_trot(summary, *, nominal_swing_ms):
             if error is None or error > time_limit_ms:
                 failures.append(edge)
         verdicts[foot] = {
-            "coverage": coverage, "false_support_fraction": false_fraction,
+            "coverage": coverage, "support_coverage": support_coverage, "false_support_fraction": false_fraction,
             "missed_support_fraction": missed_fraction, "p95_abs_edge_error_ms": timing,
             "unsupported_wbc_ns": unsupported, "longest_unsupported_wbc_ns": longest,
             "failures": failures,

@@ -42,6 +42,21 @@ class ContactTruthComparisonTest(unittest.TestCase):
         self.assertEqual(result["feet"]["lf_foot"]["truth_unavailable"], 1)
         self.assertEqual(result["feet"]["lf_foot"]["unsupported_wbc_ns"], SAMPLE_NS)
 
+    def test_scored_window_counts_missing_boundary_heartbeats(self):
+        stamps = [tick * SAMPLE_NS for tick in range(10, 990)]
+        truth = epochs((stamp, [1] * 4) for stamp in stamps)
+        telemetry = [controller_contact(stamp, True) for stamp in stamps]
+        telemetry.extend({"stamp_ns": stamp, "kind": "support", "feet": dict.fromkeys(FEET, True)}
+                         for stamp in stamps)
+        result = report(truth, telemetry, start=0, end=1000 * SAMPLE_NS,
+                        tolerance=0, edge_window=SAMPLE_NS, aligned=None)
+        self.assertEqual(result["observed_heartbeats"], 980)
+        self.assertEqual(result["expected_heartbeats"], 1000)
+        foot = grade_trot(result, nominal_swing_ms=333)["feet"]["lf_foot"]
+        self.assertEqual(foot["coverage"], 0.98)
+        self.assertEqual(foot["support_coverage"], 0.98)
+        self.assertIn("telemetry coverage", foot["failures"])
+
     def test_brief_geometric_contact_does_not_count_as_a_sustained_edge(self):
         flags = [False, False, False, True, False, True, True, True, False, False, False]
         edges = contact_edges([(tick * SAMPLE_NS, flag) for tick, flag in enumerate(flags)], 3)

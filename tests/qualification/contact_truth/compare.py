@@ -120,14 +120,14 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
     force_errors = {foot: [] for foot in FEET}
     whole_body_forces = []
     covered = []
-    recorded_epochs = 0
+    observed_heartbeats = 0
     for epoch, truth_epoch in enumerate(truth):
         values = {kind: data[epoch] if epoch < len(data) else {} for kind, data in channels.items()}
         timestamps = {kind: sorted(data) for kind, data in values.items()}
         stamps = [stamp for stamp in sorted(truth_epoch) if start <= stamp < end]
         if not stamps:
             continue
-        recorded_epochs += 1
+        observed_heartbeats += len(stamps)
         covered.append({"epoch": epoch, "start_ns": stamps[0], "end_ns": stamps[-1],
                         "missing_truth_heartbeats": sum(
                             max(0, (current - previous) // SAMPLE_NS - 1)
@@ -210,11 +210,10 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                     totals["delay_ms"].extend(result["delay_ms"])
                     for key in ("unmatched_truth", "unmatched_estimates"):
                         totals[key] += result[key]
-    if not recorded_epochs or not any(count["matched"] for count in counts.values()):
+    if not observed_heartbeats or not any(count["matched"] for count in counts.values()):
         raise ValueError("the selected time window has no comparable contact samples")
-    nsamples = sum(len([stamp for stamp in epoch if start <= stamp < end]) for epoch in truth)
     for foot, count in counts.items():
-        if count["support_unavailable"] == nsamples:
+        if count["support_unavailable"] == observed_heartbeats:
             count["unsupported_wbc_ns"] = None
             count["longest_unsupported_wbc_ns"] = None
         count.update(edges[foot])
@@ -226,7 +225,13 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                 "max_abs": max(map(abs, error)),
             }
     result = {"tolerance_ns": tolerance, "edge_window_ns": edge_window, "epochs": covered,
+              "observed_heartbeats": observed_heartbeats,
               "telemetry_epochs": {kind: len(data) for kind, data in channels.items()}, "feet": counts}
+    if len(truth) == 1 and math.isfinite(end):
+        # Include missing heartbeats at both edges of an explicitly scored
+        # window. The first observed physics sample sets the sampling phase.
+        first = start + (covered[0]["start_ns"] - start) % SAMPLE_NS
+        result["expected_heartbeats"] = 1 + (end - 1 - first) // SAMPLE_NS
     if whole_body_forces:
         estimated, desired = zip(*whole_body_forces)
         size = len(whole_body_forces)
