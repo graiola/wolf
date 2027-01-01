@@ -67,7 +67,7 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     stdbuf -oL gz topic -e --json-output -t /qualification/foot_contact_physics_force \
         > contact-physics-force.jsonl 2>contact-physics-force.log &
     recorder_pids+=("$!")
-    python3 -u "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
+    python3 "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
     if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 ]]; then
         stdbuf -oL gz topic -e --json-output -t /qualification/foot_physics_pose \
