@@ -176,6 +176,13 @@ python3 /qualification/contact_truth/grade_trot.py /evidence/trot-summary.json -
 python3 /qualification/contact_truth/stand_down.py /evidence/mid-trot-aligned.jsonl
 ```
 
+For settled stance, run `compare.py` with both `--start` and `--end` on a
+settled window within one physics epoch. Run
+`grade_stance.py /evidence/stance-summary.json` on the resulting report.
+Each foot must have at least 99.5% coverage, and Gazebo contact, the controller
+estimate and the actual WBC support selection must agree on every comparable
+heartbeat.
+
 The optional physics-force stream stores simulation seconds, nanoseconds and
 the four vertical ground reactions in the same foot order as the labels.
 The analysis joins it by exact Gazebo timestamp and reports error against the

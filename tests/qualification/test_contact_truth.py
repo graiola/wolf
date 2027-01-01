@@ -8,6 +8,7 @@ from contact_truth.compare import FEET, SAMPLE_NS, contact_edges, epochs, match_
 from contact_truth.stand_down import stand_down_report
 from contact_truth.grade_trot import grade_trot
 from contact_truth.grade_recess import grade_recess
+from contact_truth.grade_stance import grade_stance
 
 
 def controller_contact(stamp, contact):
@@ -56,6 +57,21 @@ class ContactTruthComparisonTest(unittest.TestCase):
         self.assertEqual(foot["coverage"], 0.98)
         self.assertEqual(foot["support_coverage"], 0.98)
         self.assertIn("telemetry coverage", foot["failures"])
+        self.assertEqual(grade_stance(result)["status"], "FAIL")
+
+    def test_settled_stance_requires_selected_support_for_each_foot(self):
+        truth = epochs([(4 * SAMPLE_NS, [1] * 4)])
+        support = {"stamp_ns": 4 * SAMPLE_NS, "kind": "support", "feet": dict.fromkeys(FEET, True)}
+        telemetry = [controller_contact(4 * SAMPLE_NS, True), support]
+
+        def result():
+            return grade_stance(report(truth, telemetry, start=4 * SAMPLE_NS, end=5 * SAMPLE_NS,
+                                       tolerance=0, edge_window=SAMPLE_NS, aligned=None))
+
+        self.assertEqual(result()["status"], "PASS")
+        support["feet"]["lf_foot"] = False
+        self.assertEqual(result()["status"], "FAIL")
+        self.assertEqual(result()["feet"]["lf_foot"]["disagreements"], 1)
 
     def test_brief_geometric_contact_does_not_count_as_a_sustained_edge(self):
         flags = [False, False, False, True, False, True, True, True, False, False, False]

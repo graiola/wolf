@@ -108,7 +108,8 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
         kind: epochs((row["stamp_ns"], row) for row in telemetry if row["kind"] == kind)
         for kind in ("contacts", "normal", "state", "support", "waist")
     }
-    counts = {foot: dict(matched=0, truth_unavailable=0, estimate_unavailable=0, false_support=0,
+    counts = {foot: dict(matched=0, support_compared=0, confirmed_support=0,
+                         truth_unavailable=0, estimate_unavailable=0, false_support=0,
                          missed_support=0, truth_contact=0, truth_no_contact=0,
                          support_unavailable=0, unsupported_wbc_ns=0, longest_unsupported_wbc_ns=0)
               for foot in FEET}
@@ -185,6 +186,9 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                 if estimated is None or truth_value < 0:
                     continue
                 count["matched"] += 1
+                if selected is not None:
+                    count["support_compared"] += 1
+                    count["confirmed_support"] += selected and estimated and truth_value == 1
                 count["truth_contact"] += truth_value == 1
                 count["truth_no_contact"] += truth_value == 0
                 count["false_support"] += estimated and truth_value == 0
