@@ -116,6 +116,9 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     if [[ "${WOLF_CONTACT_MID_TROT_DOWN:-}" == 1 ]]; then
         probe_args+=(--mid-trot-stand-down)
     fi
+    if [[ "${WOLF_CONTACT_LEG_CLOCK_RESET:-}" == 1 ]]; then
+        probe_args+=(--leg-clock-reset)
+    fi
     if [[ "$case_name" == leg-only ]]; then
         probe_args+=(--walk-leg-only)
     fi

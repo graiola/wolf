@@ -166,6 +166,10 @@ Set `WOLF_CONTACT_DISPLACED_RESTART=1` with `restart` or `leg-only` to
 require at least 60 mm of measured Gazebo displacement and all four feet
 swinging before the emergency stop and explicit restart.
 
+Set `WOLF_CONTACT_LEG_CLOCK_RESET=1` for a dedicated `leg-only` contact trial.
+It completes the measured-contact trot, pauses and resumes in ACTIVE, then
+resets simulation time and checks that the controller drops the old session.
+
 Use the plan's flat-trot grades and the mid-trot stand-down check on their
 respective time windows. Include ACTIVE before the transition when aligning
 a mid-trot stand-down. The grade defines lowering as a reference change of

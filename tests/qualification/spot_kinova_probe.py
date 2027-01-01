@@ -422,7 +422,7 @@ def displace_before_stop(probe, truth):
     assert len(swing_feet) == 4, "Not all four feet swung during the displacement"
 
 
-def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False, displaced_truth=None):
+def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False, displaced_truth=None, clock_reset=False):
     probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "waist", "com",
                                                   "legacy_observation"},
                      90, "leg-only telemetry and legacy MPC observation")
@@ -450,6 +450,11 @@ def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False, displaced_
     assert len(observation.state.value) == len(observation.input.value) == 24, "Legacy MPC dimensions changed"
     assert all(map(math.isfinite, [*observation.state.value, *observation.input.value]))
     emit("legacy_observation", state_dimensions=24, input_dimensions=24, joints=sorted(probe.joint_names))
+    if clock_reset:
+        pause_and_resume(probe)
+        probe.trace(0.7)
+        check_reset(probe)
+        return
     if displaced_truth:
         displace_before_stop(probe, displaced_truth)
         assert probe.command("emergency_stop"), "Leg-only emergency stop failed"
@@ -472,6 +477,7 @@ def main():
     parser.add_argument("--walk-leg-only", action="store_true")
     parser.add_argument("--mid-trot-stand-down", action="store_true")
     parser.add_argument("--displaced-restart", action="store_true")
+    parser.add_argument("--leg-clock-reset", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
@@ -484,6 +490,9 @@ def main():
         parser.error("--mid-trot-stand-down requires a WPG walking trial")
     if args.displaced_restart and not (args.walk_leg_only or args.case == "restart"):
         parser.error("--displaced-restart requires the leg-only WPG or arm restart case")
+    if args.leg_clock_reset and (not args.walk_leg_only or args.mid_trot_stand_down or
+                                 args.displaced_restart or args.expect_missed_touchdown):
+        parser.error("--leg-clock-reset requires a dedicated leg-only WPG walking trial")
     if args.expect_missed_touchdown and not (args.walk_leg_only or args.case == "walking"):
         parser.error("--expect-missed-touchdown requires a WPG walking trial")
     if not leg_only and args.urdf is None:
@@ -496,7 +505,8 @@ def main():
     try:
         if leg_only:
             check_leg_only(probe, require_ext=args.require_ext, walk=args.walk_leg_only,
-                           mid_trot=args.mid_trot_stand_down, displaced_truth=truth if args.displaced_restart else None)
+                           mid_trot=args.mid_trot_stand_down, displaced_truth=truth if args.displaced_restart else None,
+                           clock_reset=args.leg_clock_reset)
             return 0
         probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
