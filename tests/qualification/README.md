@@ -84,3 +84,18 @@ folded-arm fixture with real installed package meshes.
 ```bash
 ./build/wolf_wbid/arm_self_collision_test /evidence/stationary/spot-kinova.urdf
 ```
+
+To check the leg-only controls, run the same isolated image command with
+`leg-only /evidence/spot-leg-only spot` as the runner arguments. Repeat for
+`go1` and `vision60` with distinct partitions and evidence directories.
+Each trial checks 12 joints, four-foot stance, stand-down and the finite
+24/24 legacy MPC observation.
+
+The centroidal coordinate preflight uses the expanded arm URDF above.
+It checks tool kinematics, CoM, mass and centroidal matrices while lifting
+the original continuous coordinates to an equivalent scalar Pinocchio
+representation. It does not activate either MPC planner.
+
+```bash
+python3 tests/qualification/spot_kinova_centroidal_preflight.py /evidence/stationary/spot-kinova.urdf
+```

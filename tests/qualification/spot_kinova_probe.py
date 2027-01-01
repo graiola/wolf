@@ -13,7 +13,7 @@ from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
-from wolf_msgs.msg import Cartesian, CartesianTask, ComTask, ContactForces, ControllerState
+from wolf_msgs.msg import Cartesian, CartesianTask, ComTask, ContactForces, ControllerState, MpcObservation
 from wolf_msgs.srv import String
 
 from spot_kinova_limits import ARM_JOINTS, CONTROLLED_STATES, arm_limits, evaluate
@@ -31,8 +31,9 @@ def emit(kind, **fields):
 
 
 class Probe:
-    def __init__(self):
+    def __init__(self, *, leg_only=False):
         self.node = rclpy.create_node("wolf_lm_probe")
+        self.leg_only = leg_only
         self.latest = {}
         self.states = []
         self.joint_names = set()
@@ -51,6 +52,10 @@ class Probe:
         ):
             self.node.create_subscription(msg, topic, lambda value, k=key: self.update(k, value),
                                           qos_profile_sensor_data)
+        if leg_only:
+            self.node.create_subscription(MpcObservation, PREFIX + "/mpc_observation",
+                                          lambda value: self.update("legacy_observation", value),
+                                          qos_profile_sensor_data)
         self.reference = self.node.create_publisher(Cartesian, PREFIX + "/reference/kinova_end_effector", 1)
         self.walk = self.node.create_publisher(Twist, PREFIX + "/twist", 1)
 
@@ -63,6 +68,8 @@ class Probe:
             return
 
         self.joint_names = set(value.name)
+        if self.leg_only:
+            return
         state = self.latest.get("state")
         state_name = state.current_state if state else "INITIALIZING"
         observed = set()
@@ -292,15 +299,39 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
+def check_leg_only(probe):
+    probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "waist", "com",
+                                                  "legacy_observation"},
+                     90, "leg-only telemetry and legacy MPC observation")
+    assert len(probe.joint_names) == 12 and not (probe.joint_names & ARM_NAMES), "Invalid leg-only joint mapping"
+    assert probe.command("stand_up"), "Leg-only stand-up service failed"
+    probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe leg-only ACTIVE")
+    probe.trace(2.0)
+    observation = probe.latest["legacy_observation"]
+    assert len(observation.state.value) == len(observation.input.value) == 24, "Legacy MPC dimensions changed"
+    assert all(map(math.isfinite, [*observation.state.value, *observation.input.value]))
+    emit("legacy_observation", state_dimensions=24, input_dimensions=24, joints=sorted(probe.joint_names))
+    assert probe.command("stand_down"), "Leg-only stand-down service failed"
+    probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe leg-only IDLE")
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--urdf", type=Path, required=True)
-    parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock"), required=True)
+    parser.add_argument("--urdf", type=Path)
+    parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "leg-only"), required=True)
     args = parser.parse_args()
-    limits = arm_limits(args.urdf.read_text())
+    leg_only = args.case == "leg-only"
+    if not leg_only and args.urdf is None:
+        parser.error("--urdf is required for Spot+Kinova trials")
+    limits = {} if leg_only else arm_limits(args.urdf.read_text())
+    failures = []
     rclpy.init()
-    probe = Probe()
+    probe = Probe(leg_only=leg_only)
     try:
+        if leg_only:
+            check_leg_only(probe)
+            return 0
         probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
         assert len(probe.joint_names) == 16 and ARM_NAMES <= probe.joint_names
@@ -375,7 +406,8 @@ def main():
             check_reset(probe)
     finally:
         probe.walk.publish(Twist())
-        failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples)
+        if not leg_only:
+            failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples)
         emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
              incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
         probe.node.destroy_node()

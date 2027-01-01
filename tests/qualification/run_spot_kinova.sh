@@ -2,8 +2,9 @@
 # Run inside the selected Jazzy application image in an isolated Gazebo session.
 set -euo pipefail
 
-if [[ $# != 2 || ! "$1" =~ ^(stationary|walking|restart|clock)$ ]]; then
-    printf 'Usage: %s stationary|walking|restart|clock NEW_EVIDENCE_DIRECTORY\n' "$0" >&2
+if [[ $# -lt 2 || $# -gt 3 || ! "$1" =~ ^(stationary|walking|restart|clock|leg-only)$ ||
+      ( "$1" != leg-only && $# != 2 ) || ! "${3:-spot}" =~ ^(spot|go1|vision60)$ ]]; then
+    printf 'Usage: %s stationary|walking|restart|clock|leg-only NEW_EVIDENCE_DIRECTORY [LEG_ROBOT]\n' "$0" >&2
     exit 2
 fi
 : "${ROS_DOMAIN_ID:?Set an isolated ROS_DOMAIN_ID}"
@@ -15,12 +16,19 @@ cd -- "$2"
 
 cp /usr/share/wolf/source-revisions.json .
 (cd "$here" && sha256sum run_spot_kinova.sh spot_kinova_probe.py spot_kinova_limits.py) > qualification-tool-digests.txt
-spot_share="$(ros2 pkg prefix --share spot_description)"
-xacro "$spot_share/robots/spot.urdf.xacro" arm_name:=kinova sensors:=false period:=0.001 \
-    gazebo:=true floating_base_link:=false > spot-kinova.urdf
-xacro "$spot_share/robots/spot_kinova.srdf.xacro" > spot-kinova.srdf
-ros2 launch spot_description controller.launch.xml arm_name:=kinova gazebo_gui:=false \
-    input_device:=none launch_planner:=false > launch.log 2>&1 &
+robot=${3:-spot}
+description_share="$(ros2 pkg prefix --share "${robot}_description")"
+arm_args=()
+probe_args=(--case "$case_name")
+if [[ "$case_name" != leg-only ]]; then
+    arm_args=(arm_name:=kinova)
+    xacro "$description_share/robots/spot.urdf.xacro" "${arm_args[@]}" sensors:=false period:=0.001 \
+        gazebo:=true floating_base_link:=false > spot-kinova.urdf
+    xacro "$description_share/robots/spot_kinova.srdf.xacro" > spot-kinova.srdf
+    probe_args+=(--urdf spot-kinova.urdf)
+fi
+ros2 launch "${robot}_description" controller.launch.xml gazebo_gui:=false \
+    input_device:=none launch_planner:=false "${arm_args[@]}" > launch.log 2>&1 &
 launch_pid=$!
 cleanup() {
     kill -INT "$launch_pid" 2>/dev/null || true
@@ -34,7 +42,7 @@ cleanup() {
 trap cleanup EXIT
 
 status=0
-python3 "$here/spot_kinova_probe.py" --case "$case_name" --urdf spot-kinova.urdf \
+python3 "$here/spot_kinova_probe.py" "${probe_args[@]}" \
     > trace.jsonl 2>probe.log || status=$?
 timeout 15s ros2 control list_hardware_interfaces > hardware.txt 2>&1 || true
 timeout 15s ros2 control list_controllers > controllers.txt 2>&1 || true
