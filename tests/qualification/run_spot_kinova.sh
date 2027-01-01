@@ -153,7 +153,7 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     python3 "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
     if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 || "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 ||
-          "${WOLF_COUPLED_REMOVE_SUPPORT:-}" == 1 ]]; then
+          "${WOLF_COUPLED_REMOVE_SUPPORT:-}" == 1 || "${WOLF_CONTACT_CAPTURE_POSE:-}" == 1 ]]; then
         stdbuf -oL gz topic -e --json-output -t /qualification/foot_physics_pose \
             > contact-physics-pose.jsonl 2>contact-physics-pose.log &
         recorder_pids+=("$!")
