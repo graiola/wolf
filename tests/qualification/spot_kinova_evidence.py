@@ -82,8 +82,23 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--image-id", required=True)
     parser.add_argument("--collision", type=Path)
+    parser.add_argument("--overlay-revisions", type=Path)
+    parser.add_argument("--contact-comparison", type=Path)
+    parser.add_argument("--contact-grade", type=Path)
+    parser.add_argument("--stand-down-grade", type=Path)
     args = parser.parse_args()
-    print(json.dumps(summary(args.directory, args.image_id, args.collision), separators=(",", ":")))
+    evidence = summary(args.directory, args.image_id, args.collision)
+    if args.overlay_revisions:
+        evidence["overlay_revisions"] = dict(item.split("=", 1) for item in args.overlay_revisions.read_text().split())
+    for key in ("contact_comparison", "contact_grade", "stand_down_grade"):
+        path = getattr(args, key)
+        if path:
+            evidence[key] = json.loads(path.read_text())
+    for name in ("contact-truth.jsonl", "contact-estimates.jsonl", "contact-physics-force.jsonl"):
+        path = args.directory / name
+        if path.is_file():
+            evidence["sha256"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    print(json.dumps(evidence, separators=(",", ":")))
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import unittest
 
 from contact_truth.compare import FEET, SAMPLE_NS, contact_edges, epochs, match_edges, report
 from contact_truth.stand_down import stand_down_report
+from contact_truth.grade_trot import grade_trot
 
 
 def controller_contact(stamp, contact):
@@ -58,6 +59,21 @@ class ContactTruthComparisonTest(unittest.TestCase):
         self.assertEqual(stand_down_report(frames)["status"], "PASS")
         frames[1]["waist_height_reference_m"] = 0.49
         self.assertEqual(stand_down_report(frames)["status"], "FAIL")
+
+    def test_trot_requires_coverage_and_bounds_unsupported_time(self):
+        metrics = {"matched": 1000, "truth_no_contact": 300, "truth_contact": 700,
+                   "false_support": 15, "missed_support": 70, "unsupported_wbc_ns": 10_000_000,
+                   "longest_unsupported_wbc_ns": 8_000_000, "support_unavailable": 0,
+                   "sustained_touchdown": {"delay_ms": [2, 35]}, "sustained_liftoff": {"delay_ms": [-32, 4]}}
+        summary = {"epochs": [{"start_ns": 0, "end_ns": 999 * SAMPLE_NS}],
+                   "feet": {foot: dict(metrics) for foot in FEET}}
+        self.assertEqual(grade_trot(summary, nominal_swing_ms=222)["status"], "PASS")
+        summary["feet"]["lf_foot"]["longest_unsupported_wbc_ns"] = 56_000_000
+        summary["feet"]["lh_foot"]["support_unavailable"] = 9
+        result = grade_trot(summary, nominal_swing_ms=222)
+        self.assertEqual(result["feet"]["lf_foot"]["failures"], ["longest WBC support without ground contact"])
+        self.assertEqual(result["feet"]["lh_foot"]["failures"], ["telemetry coverage"])
+        self.assertEqual(result["status"], "FAIL")
 
     def test_edge_match_retains_unmatched_events(self):
         self.assertEqual(match_edges([10, 28, 90], [1, 12, 70, 91], 3),

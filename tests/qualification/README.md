@@ -165,3 +165,21 @@ the trace showed the intended late or absent contact.
 Set `WOLF_CONTACT_DISPLACED_RESTART=1` with `restart` or `leg-only` to
 require at least 60 mm of measured Gazebo displacement and all four feet
 swinging before the emergency stop and explicit restart.
+
+Use the plan's flat-trot grades and the mid-trot stand-down check on their
+respective time windows. Include ACTIVE before the transition when aligning
+a mid-trot stand-down. The grade defines lowering as a reference change of
+at least 0.1 mm and reports the preceding continuous support interval.
+
+```bash
+python3 /qualification/contact_truth/grade_trot.py /evidence/trot-summary.json --profile spot-kinova
+python3 /qualification/contact_truth/stand_down.py /evidence/mid-trot-aligned.jsonl
+```
+
+The optional physics-force stream stores simulation seconds, nanoseconds and
+the four vertical ground reactions in the same foot order as the labels.
+The analysis joins it by exact Gazebo timestamp and reports error against the
+model-derived normal force while touching. An unavailable wrench is recorded
+separately from zero load. The recessed-world missed-touchdown probe requires
+both an explicit search-limit fault and a stable IDLE state after the fault.
+Use `WOLF_CONTACT_EXPECT_MISSED=1` for this negative-test case.
