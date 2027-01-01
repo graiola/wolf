@@ -85,12 +85,13 @@ def main():
     parser.add_argument("--overlay-revisions", type=Path)
     parser.add_argument("--contact-comparison", type=Path)
     parser.add_argument("--contact-grade", type=Path)
+    parser.add_argument("--stance-grade", type=Path)
     parser.add_argument("--stand-down-grade", type=Path)
     args = parser.parse_args()
     evidence = summary(args.directory, args.image_id, args.collision)
     if args.overlay_revisions:
         evidence["overlay_revisions"] = dict(item.split("=", 1) for item in args.overlay_revisions.read_text().split())
-    for key in ("contact_comparison", "contact_grade", "stand_down_grade"):
+    for key in ("contact_comparison", "contact_grade", "stance_grade", "stand_down_grade"):
         path = getattr(args, key)
         if path:
             evidence[key] = json.loads(path.read_text())
