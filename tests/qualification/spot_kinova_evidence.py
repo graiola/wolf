@@ -39,9 +39,11 @@ def summary(directory, image_id, collision_path):
         "limit_failures": extrema["limit_failures"],
         "observations": [event for event in events if event["event"] in {
             "arm_loss_hold", "clock_reset", "contact_baseline_trot", "contact_baseline_trot_end",
-            "coupled_cancel", "coupled_planner", "coupled_policy_dropout", "coupled_process_restart",
+            "coupled_cancel", "coupled_direct_mode_rejection", "coupled_planner",
+            "coupled_policy_dropout", "coupled_process_restart",
             "displacement_before_stop", "legacy_observation", "legacy_planner", "mid_trot_stand_down",
-            "missed_touchdown_fault", "movement", "paused_clock", "rejected_reference", "restart",
+            "missed_touchdown_fault", "movement", "paused_clock", "powered_park_emergency_stop",
+            "powered_park_restart", "rejected_reference", "restart",
             "restart_settled", "stance_drift", "tracking_distribution", "unpowered_rearm_rejected",
         }],
         "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],

@@ -248,7 +248,6 @@ Use `WOLF_POWERED_PARK=1` in a stationary qualification run with measured
 contact and the truth observer enabled. The probe verifies powered hold,
 restart, another park, and zero arm effort after an emergency stop.
 
-
 Use the paired Jazzy/Harmonic application with the version 3 Spot+Kinova
 profile. Run `stationary` and `walking` separately with
 `WOLF_COUPLED_PLANNER=default`, then repeat with
@@ -263,7 +262,13 @@ Set `WOLF_COUPLED_DROP_POLICY=1` for a separate run that pauses its planner
 after tracking. The probe sends invalid versions, epochs, velocities,
 timestamps and sequences while the planner is paused. It checks the
 watchdog stop, zero effort at all four arm joints and no automatic restart
-after the planner resumes. Run the `clock` case with each coupled planner
+after the planner resumes. For a process-restart check, preserve the
+`coupled-policy.cdr` file from a successful run. Launch a second Gazebo
+and controller/planner process with `WOLF_COUPLED_DROP_POLICY=1` and
+`WOLF_COUPLED_REPLAY_POLICY=/evidence/original/coupled-policy.cdr`.
+The probe verifies distinct epochs and submits the old policy with a
+fresh timestamp and sequence while the new planner is paused. Run the
+`clock` case with each coupled planner
 to check that resetting simulation time invalidates the active session.
 Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and missed
 deadlines. Keep all concurrent Gazebo partitions, ROS domains and evidence

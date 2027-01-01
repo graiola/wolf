@@ -540,6 +540,7 @@ def check_powered_park(probe):
     assert drift <= 0.01, "Powered park tool drift exceeded 10 mm"
     restart_index = len(probe.states)
     assert probe.command("stand_up"), "Powered park could not restart on a stand-up request"
+    probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 5, "observe ACTIVE after park restart")
     assert probe.states[restart_index:] == ["STANDING_UP", "ACTIVE"], "Park restart ran a cold-start or fault path"
     emit("powered_park_restart", hold_seconds=3.0, tool_drift_metres=drift, arm_efforts=efforts,
          states=probe.states[restart_index:])
