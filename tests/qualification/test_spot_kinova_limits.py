@@ -42,6 +42,17 @@ class LimitsTest(unittest.TestCase):
         failures = evaluate(arm_limits(MODEL), samples, [("INIT", "kinova_joint_1")])
         self.assertEqual(len(failures), 3)
 
+    def test_only_a_verified_clock_reset_can_intentionally_end_before_stand_down(self):
+        samples = copy.deepcopy(SAFE)
+        del samples["STANDING_DOWN"]
+        summary = {"event": "summary", "state_joint_extrema": samples}
+        reset = {"event": "clock_reset", "controller_states": {"wolf_controller": "active"},
+                 "last_controller_stamp": 30.0, "before_reset_stamp": 29.0, "last_controller_state": "ACTIVE"}
+        self.assertEqual(len(replay(MODEL, [summary])), 4)
+        self.assertEqual(len(replay(MODEL, [reset, summary])), 4)
+        reset["controller_states"] = {}
+        self.assertEqual(replay(MODEL, [reset, summary]), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -64,7 +64,15 @@ def evaluate(limits, extrema, incomplete=(), *, allowed_absent=()):
 def replay(urdf, trace):
     limits = arm_limits(urdf)
     summary = next(record for record in reversed(trace) if record["event"] == "summary")
-    reset_during_active = any(record["event"] == "clock_reset" for record in trace)
+    reset_during_active = any(
+        record["event"] == "clock_reset" and "controller_states" in record and (
+            record["controller_states"].get("wolf_controller") != "active" or (
+                record["last_controller_stamp"] < record["before_reset_stamp"] and
+                record["last_controller_state"] == "IDLE"
+            )
+        )
+        for record in trace
+    )
     return evaluate(limits, summary["state_joint_extrema"], summary.get("incomplete_joint_samples", ()),
                     allowed_absent=("STANDING_DOWN",) if reset_during_active else ())
 
