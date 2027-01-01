@@ -1,0 +1,75 @@
+"""Summarize a completed Spot+Kinova trial and retain evidence digests."""
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+
+
+def summary(directory, image_id, collision_path):
+    trace = directory / "trace.jsonl"
+    with trace.open() as stream:
+        events = [json.loads(line) for line in stream]
+    samples = [event for event in events if event["event"] == "sample"]
+    walking = [sample for sample in samples if sample["velocity_command"] != 0.0]
+    duration = [entry for entry in events if entry["event"] == "service"]
+    extrema = events[-1]
+    if extrema["event"] != "summary":
+        raise ValueError("The trial has no final limit summary")
+
+    launch_log = directory / "launch.log"
+    timings = re.findall(r"WOLF_WBID_TIMING (.+)", launch_log.read_text())
+    evidence = {
+        "trial": directory.name,
+        "image_id": image_id,
+        "exit_status": int((directory / "exit-status").read_text()),
+        "source_revisions": json.loads((directory / "source-revisions.json").read_text()),
+        "sha256": {file.name: hashlib.sha256(file.read_bytes()).hexdigest()
+                   for file in (trace, launch_log, directory / "spot-kinova.urdf")},
+        "services": duration,
+        "states": extrema["states"],
+        "controlled_joint_extrema": {
+            state: values for state, values in extrema["state_joint_extrema"].items()
+            if state not in {"IDLE", "INITIALIZING"}
+        },
+        "limit_failures": extrema["limit_failures"],
+        "observations": [event for event in events if event["event"] in {
+            "arm_loss_hold", "clock_reset", "movement", "paused_clock", "restart", "restart_settled",
+            "rejected_reference", "stance_drift", "tracking_distribution",
+        }],
+        "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],
+    }
+    if walking:
+        evidence["walking"] = {
+            "odometry_displacement_metres": math.dist(walking[0]["base_position"][:2],
+                                                       walking[-1]["base_position"][:2]),
+            "swing_feet": sorted({name for sample in walking for name, landed in sample["contacts"].items()
+                                  if not landed}),
+        }
+    if samples and all("waist_rpy" in sample for sample in samples):
+        evidence["stability"] = {
+            "peak_abs_waist_roll_pitch_rad": [
+                max(abs(sample["waist_rpy"][axis]) for sample in (walking or samples))
+                for axis in (0, 1)
+            ],
+            "minimum_measured_contacts": min(sum(sample["contacts"].values()) for sample in (walking or samples)),
+        }
+    if collision_path:
+        result = json.loads(collision_path.read_text())
+        evidence["collision"] = {key: value for key, value in result.items() if key != "excluded_pairs"}
+    return evidence
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--image-id", required=True)
+    parser.add_argument("--collision", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(summary(args.directory, args.image_id, args.collision), separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()

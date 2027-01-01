@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pinocchio as pin
 
 from spot_kinova_limits import ARM_JOINTS
@@ -87,6 +88,65 @@ def sample_report(model, geometry, samples):
     return count, minimum_clearance, failures
 
 
+def pair_motion_bounds(model, geometry):
+    """Bound each pair's relative surface motion per radian of joint motion."""
+    joint_radii = []
+    for obj in geometry.geometryObjects:
+        obj.geometry.computeLocalAABB()
+        bounds = obj.geometry.aabb_local
+        furthest_corner = np.maximum(np.abs(bounds.min_), np.abs(bounds.max_))
+        radius = np.linalg.norm(obj.placement.translation) + np.linalg.norm(furthest_corner)
+        joint = obj.parentJoint
+        radii = np.zeros(model.nv)
+        while joint:
+            radii[model.joints[joint].idx_v] = radius
+            radius += np.linalg.norm(model.jointPlacements[joint].translation)
+            joint = model.parents[joint]
+        joint_radii.append(radii)
+
+    relative_radii = []
+    for pair in geometry.collisionPairs:
+        a, b = joint_radii[pair.first], joint_radii[pair.second]
+        # An ancestor shared by both objects moves the pair as a rigid unit.
+        relative_radii.append(np.where((a != 0) & (b != 0), 0.0, a + b))
+    return np.array(relative_radii)
+
+
+def sweep_report(model, geometry, configurations):
+    """Certify geodesic segments between waypoints, with adaptive subdivision."""
+    data = model.createData()
+    geometry_data = pin.GeometryData(geometry)
+    radii = pair_motion_bounds(model, geometry)
+
+    def distances(q):
+        pin.computeDistances(model, data, geometry, geometry_data, q)
+        return np.array([result.min_distance for result in geometry_data.distanceResults])
+
+    def segment(q_start, q_end, clearance, depth):
+        step = pin.difference(model, q_start, q_end)
+        if np.all(clearance > radii @ np.abs(step)):
+            return True
+        if depth == 8 or np.any(clearance <= 0):
+            return False
+        midpoint = pin.integrate(model, q_start, 0.5 * step)
+        return (segment(q_start, midpoint, clearance, depth + 1) and
+                segment(midpoint, q_end, distances(midpoint), depth + 1))
+
+    previous = None
+    checked = 0
+    unresolved = []
+    for label, positions in configurations:
+        q = configuration(model, positions)
+        if previous is not None:
+            start_label, q_start, clearance = previous
+            if label[1] > start_label[1]:
+                checked += 1
+                if not segment(q_start, q, clearance, 0):
+                    unresolved.append([start_label, label])
+        previous = label, q, distances(q)
+    return {"segments": checked, "unresolved": unresolved}
+
+
 def samples_from_srdf(srdf):
     for posture in ET.parse(srdf).findall("group_state"):
         if posture.get("name") in {"standup", "standdown"}:
@@ -109,14 +169,20 @@ def main():
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--srdf", type=Path)
     inputs.add_argument("--trace", type=Path)
+    parser.add_argument("--sweep", action="store_true", help="also check interpolation between trace samples")
     args = parser.parse_args()
+    if args.sweep and not args.trace:
+        parser.error("--sweep requires --trace")
     model, geometry, excluded = robot_geometry(args.urdf, args.package_dir)
     samples = samples_from_srdf(args.srdf) if args.srdf else samples_from_trace(args.trace)
     count, minimum_clearance, failures = sample_report(model, geometry, samples)
-    print(json.dumps({"status": "FAIL" if failures else "PASS", "samples": count,
+    sweep = sweep_report(model, geometry, samples_from_trace(args.trace)) if args.sweep else None
+    passed = not failures and (sweep is None or sweep["segments"] and not sweep["unresolved"])
+    print(json.dumps({"status": "PASS" if passed else "FAIL", "samples": count,
                       "selected_pairs": len(geometry.collisionPairs), "excluded_pairs": excluded,
-                      "minimum_clearance_metres": minimum_clearance, "collisions": failures}, indent=2))
-    return bool(failures)
+                      "minimum_clearance_metres": minimum_clearance, "collisions": failures,
+                      "interpolated_sweep": sweep}, indent=2))
+    return not passed
 
 
 if __name__ == "__main__":

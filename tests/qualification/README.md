@@ -15,8 +15,10 @@ docker run --rm --init --shm-size=256m \
   wolf-app:jazzy bash /qualification/run_spot_kinova.sh stationary /evidence/stationary
 ```
 
-Select `restart` to exercise emergency stop, hold after resumed messages and
-explicit stand-up. Run `walking` only after the stationary safety gates pass.
+Select `restart` to exercise emergency stop, verify that replay cannot rearm
+the controller, and request stand-up after measuring that the arm has settled.
+Select `clock` to exercise pause, resumed streaming after timeout and a
+simulation clock reset during ACTIVE. Run `walking` after stationary trials.
 It commands a bounded forward speed and checks odometry displacement, measured
 foot swing and Cartesian motion over the same interval. The test compares
 sampled position, velocity and effort in INIT, STANDING_UP, ACTIVE and
@@ -54,3 +56,20 @@ known colliding configuration. It must exit 1. The check reports the selected
 arm-related pairs and adjacent or rigidly attached pairs excluded at mating
 surfaces. It assesses the sampled configurations using the URDF meshes.
 Swept-volume and runtime rejection remain separate qualification requirements.
+
+Add `--sweep` to a trace replay to check the shortest joint-space interpolation
+between successive time-ordered samples. The checker uses geometry extent and
+joint travel bounds, subdivides uncertain segments and reports any segment it
+cannot certify. Measured joint motion between observations and runtime command
+rejection remain separate gates.
+
+Pass `-e WOLF_WBID_PROFILE_TIMING=1` to the trial container to record WBID and
+QP timing distributions at IDLE. For publication, summarize completed trials
+with their exact image ID and optional mesh replay report.
+
+```bash
+python3 tests/qualification/spot_kinova_evidence.py /evidence/stationary   --image-id "$(docker image inspect wolf-app:jazzy --format '{{.Id}}')"   --collision /evidence/stationary-collision.json
+```
+
+[The 830619e trial summaries](fixtures/830619e-trial-summaries.jsonl) capture
+the exact image's stationary pass and the walking and recovery failures.

@@ -2,8 +2,8 @@
 # Run inside the selected Jazzy application image in an isolated Gazebo session.
 set -euo pipefail
 
-if [[ $# != 2 || ! "$1" =~ ^(stationary|walking|restart)$ ]]; then
-    printf 'Usage: %s stationary|walking|restart NEW_EVIDENCE_DIRECTORY\n' "$0" >&2
+if [[ $# != 2 || ! "$1" =~ ^(stationary|walking|restart|clock)$ ]]; then
+    printf 'Usage: %s stationary|walking|restart|clock NEW_EVIDENCE_DIRECTORY\n' "$0" >&2
     exit 2
 fi
 : "${ROS_DOMAIN_ID:?Set an isolated ROS_DOMAIN_ID}"
@@ -14,6 +14,7 @@ mkdir -- "$2"
 cd -- "$2"
 
 cp /usr/share/wolf/source-revisions.json .
+(cd "$here" && sha256sum run_spot_kinova.sh spot_kinova_probe.py spot_kinova_limits.py) > qualification-tool-digests.txt
 spot_share="$(ros2 pkg prefix --share spot_description)"
 xacro "$spot_share/robots/spot.urdf.xacro" arm_name:=kinova sensors:=false period:=0.001 \
     gazebo:=true floating_base_link:=false > spot-kinova.urdf

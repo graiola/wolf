@@ -3,15 +3,17 @@ import argparse
 import json
 import math
 from pathlib import Path
+import subprocess
 import time
 
 import rclpy
+from controller_manager_msgs.srv import ListControllers
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
-from wolf_msgs.msg import Cartesian, CartesianTask, ContactForces, ControllerState
+from wolf_msgs.msg import Cartesian, CartesianTask, ComTask, ContactForces, ControllerState
 from wolf_msgs.srv import String
 
 from spot_kinova_limits import ARM_JOINTS, CONTROLLED_STATES, arm_limits, evaluate
@@ -44,6 +46,8 @@ class Probe:
             ("contacts", ContactForces, PREFIX + "/contact_forces"),
             ("odom", Odometry, "/odometry/robot"),
             ("arm", CartesianTask, PREFIX + "/kinova_end_effector"),
+            ("waist", CartesianTask, PREFIX + "/waist"),
+            ("com", ComTask, PREFIX + "/com"),
         ):
             self.node.create_subscription(msg, topic, lambda value, k=key: self.update(k, value),
                                           qos_profile_sensor_data)
@@ -162,17 +166,21 @@ class Probe:
                 reference = Cartesian()
                 reference.header.stamp = self.latest["state"].header.stamp
                 reference.header.frame_id = "base_link"
-                offset = 0.01 * (1.0 - math.cos(math.pi * min(elapsed, 2.0) / 2.0))
+                phase = math.pi * min(elapsed, 2.0) / 2.0
+                offset = 0.01 * (1.0 - math.cos(phase))
                 reference.pose.position.x = arm_target[0] + offset
                 reference.pose.position.y = arm_target[1]
                 reference.pose.position.z = arm_target[2]
                 reference.pose.orientation.w = 1.0
+                reference.twist.linear.x = 0.005 * math.pi * math.sin(phase)
                 self.reference.publish(reference)
             twist = Twist()
             twist.linear.x = velocity
             self.walk.publish(twist)
             arm = self.latest.get("arm")
             odom = self.latest.get("odom")
+            waist = self.latest["waist"]
+            com = self.latest["com"]
             joints = self.latest.get("joints")
             arm_joint_samples = {
                 name: [position, speed, effort]
@@ -188,12 +196,85 @@ class Probe:
                  base_position=xyz(odom.pose.pose.position) if odom else None,
                  base_orientation=[odom.pose.pose.orientation.x, odom.pose.pose.orientation.y,
                                    odom.pose.pose.orientation.z, odom.pose.pose.orientation.w] if odom else None,
+                 waist_position=xyz(waist.pose_actual.position), waist_rpy=xyz(waist.rpy_actual),
+                 com_position=xyz(com.position_actual), com_reference=xyz(com.position_reference),
                  contacts=dict(zip(contacts.name, contacts.contact)),
                  desired_contacts=dict(zip(contacts.name, contacts.des_contact)))
         if position_errors:
             emit("tracking_distribution", count=len(position_errors), maximum=max(position_errors),
                  rms=math.sqrt(sum(error * error for error in position_errors) / len(position_errors)))
         return swing_feet
+
+
+def world_control(request):
+    result = subprocess.run(
+        ["gz", "service", "-s", "/world/empty/control", "--reqtype", "gz.msgs.WorldControl",
+         "--reptype", "gz.msgs.Boolean", "--timeout", "5000", "--req", request],
+        check=True, capture_output=True, text=True, timeout=8,
+    )
+    assert "data: true" in result.stdout, result.stdout + result.stderr
+    emit("world_control", request=request, success=True)
+
+
+def spin_walltime(probe, duration):
+    deadline = time.monotonic() + duration
+    while time.monotonic() < deadline:
+        rclpy.spin_once(probe.node, timeout_sec=0.02)
+
+
+def pause_and_resume(probe):
+    world_control("pause: true")
+    try:
+        spin_walltime(probe, 0.1)
+        before = stamp_seconds(probe.latest["state"].header.stamp)
+        spin_walltime(probe, 0.65)
+        after = stamp_seconds(probe.latest["state"].header.stamp)
+        emit("paused_clock", before=before, after=after)
+        assert abs(after - before) <= 0.001, "Gazebo clock advanced while paused"
+    finally:
+        world_control("pause: false")
+
+
+def check_restart_settling(probe, limits):
+    settled_since = None
+    latest_stamp = None
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline:
+        rclpy.spin_once(probe.node, timeout_sec=0.02)
+        assert probe.latest["state"].current_state == "IDLE", "Robot reactivated while settling"
+        joints = probe.latest["joints"]
+        stamp = stamp_seconds(joints.header.stamp)
+        if stamp == latest_stamp:
+            continue
+        latest_stamp = stamp
+        speeds = dict(zip(joints.name, joints.velocity))
+        if not all(name in speeds and abs(speeds[name]) <= limits[name]["velocity_max"] / 4
+                   for name in ARM_NAMES):
+            settled_since = None
+        elif settled_since is None:
+            settled_since = stamp
+        elif stamp - settled_since >= 0.5:
+            emit("restart_settled", sim_seconds=stamp, arm_speeds={name: speeds[name] for name in ARM_JOINTS})
+            return
+    raise RuntimeError("Arm did not settle before explicit restart")
+
+
+def check_reset(probe):
+    service = probe.node.create_client(ListControllers, "/controller_manager/list_controllers")
+    before_reset = stamp_seconds(probe.latest["state"].header.stamp)
+    world_control("reset: {time_only: true}")
+    spin_walltime(probe, 2.0)
+    assert service.wait_for_service(timeout_sec=10), "Controller manager unavailable after clock reset"
+    future = service.call_async(ListControllers.Request())
+    probe.spin_until(future.done, 8, "query controller lifecycle after reset")
+    controllers = {entry.name: entry.state for entry in future.result().controller}
+    state = probe.latest["state"]
+    stamp = stamp_seconds(state.header.stamp)
+    emit("clock_reset", controller_states=controllers, last_controller_stamp=stamp,
+         before_reset_stamp=before_reset, last_controller_state=state.current_state)
+    assert controllers.get("wolf_controller") != "active" or (
+        stamp < before_reset and state.current_state == "IDLE"
+    ), "Controller retained an active session across clock reset"
 
 
 def stamp_seconds(stamp):
@@ -203,13 +284,13 @@ def stamp_seconds(stamp):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--urdf", type=Path, required=True)
-    parser.add_argument("--case", choices=("stationary", "walking", "restart"), required=True)
+    parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock"), required=True)
     args = parser.parse_args()
     limits = arm_limits(args.urdf.read_text())
     rclpy.init()
     probe = Probe()
     try:
-        probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm"}
+        probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
         assert len(probe.joint_names) == 16 and ARM_NAMES <= probe.joint_names
         assert probe.command("stand_up"), "Stand-up service failed"
@@ -231,7 +312,7 @@ def main():
         target = [initial[0] + 0.02, initial[1], initial[2]]
         error = math.dist(final, target)
         emit("movement", initial=initial, final=final, target=target, error=error)
-        assert error <= 0.01 and final[0] - initial[0] >= 0.01, "Arm motion or final error failed"
+        tracking_passed = error <= 0.01 and final[0] - initial[0] >= 0.01
         if walking:
             base_end = xyz(probe.latest["odom"].pose.pose.position)
             distance = math.dist(base_start[:2], base_end[:2])
@@ -239,12 +320,19 @@ def main():
             assert distance >= 0.03 and swing_feet, "No measured WPG locomotion during tracking"
             probe.trace(1.0, require_contacts=False)
 
-        probe.trace(1.0)
-        hold = xyz(probe.latest["arm"].pose_reference.position)
-        probe.trace(0.7, arm_target=initial)
-        after_replay = xyz(probe.latest["arm"].pose_reference.position)
-        emit("arm_loss_hold", held_reference=hold, after_resumed_stream=after_replay)
-        assert math.dist(hold, after_replay) < 1e-8, "An expired arm stream resumed without rearm"
+        if not tracking_passed:
+            assert probe.command("stand_down"), "Stand-down after tracking failure failed"
+            raise AssertionError("Arm motion or final error failed")
+
+        if args.case == "clock":
+            pause_and_resume(probe)
+        if args.case != "restart":
+            probe.trace(1.0)
+            hold = xyz(probe.latest["arm"].pose_reference.position)
+            probe.trace(0.7, arm_target=initial)
+            after_replay = xyz(probe.latest["arm"].pose_reference.position)
+            emit("arm_loss_hold", held_reference=hold, after_resumed_stream=after_replay)
+            assert math.dist(hold, after_replay) < 1e-8, "An expired arm stream resumed without rearm"
 
         if args.case == "restart":
             assert probe.command("emergency_stop"), "Emergency stop service failed"
@@ -258,6 +346,7 @@ def main():
                 probe.reference.publish(reference)
                 rclpy.spin_once(probe.node, timeout_sec=0.05)
                 assert probe.latest["state"].current_state == "IDLE", "Arm stream reactivated the stopped robot"
+            check_restart_settling(probe, limits)
             assert probe.command("stand_up"), "Explicit restart stand-up failed"
             probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE after restart")
             resting = xyz(probe.latest["arm"].pose_actual.position)
@@ -268,6 +357,11 @@ def main():
 
         assert probe.command("stand_down"), "Stand-down service failed"
         probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
+
+        if args.case == "clock":
+            assert probe.command("stand_up"), "Stand-up before clock reset failed"
+            probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE before reset")
+            check_reset(probe)
     finally:
         probe.walk.publish(Twist())
         failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples)
