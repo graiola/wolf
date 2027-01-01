@@ -39,7 +39,7 @@ def summary(directory, image_id, collision_path):
         "limit_failures": extrema["limit_failures"],
         "observations": [event for event in events if event["event"] in {
             "arm_loss_hold", "clock_reset", "movement", "paused_clock", "restart", "restart_settled",
-            "rejected_reference", "stance_drift", "tracking_distribution",
+            "rejected_reference", "stance_drift", "tracking_distribution", "unpowered_rearm_rejected",
         }],
         "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],
         "solver_feasibility": [dict(field.split("=") for field in row.split()) for row in feasibility],

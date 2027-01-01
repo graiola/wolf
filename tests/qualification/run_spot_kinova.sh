@@ -2,9 +2,9 @@
 # Run inside the selected Jazzy application image in an isolated Gazebo session.
 set -euo pipefail
 
-if [[ $# -lt 2 || $# -gt 3 || ! "$1" =~ ^(stationary|walking|restart|clock|leg-only)$ ||
+if [[ $# -lt 2 || $# -gt 3 || ! "$1" =~ ^(stationary|walking|restart|clock|unpowered-rearm|leg-only)$ ||
       ( "$1" != leg-only && $# != 2 ) || ! "${3:-spot}" =~ ^(spot|go1|vision60)$ ]]; then
-    printf 'Usage: %s stationary|walking|restart|clock|leg-only NEW_EVIDENCE_DIRECTORY [LEG_ROBOT]\n' "$0" >&2
+    printf 'Usage: %s stationary|walking|restart|clock|unpowered-rearm|leg-only NEW_EVIDENCE_DIRECTORY [LEG_ROBOT]\n' "$0" >&2
     exit 2
 fi
 : "${ROS_DOMAIN_ID:?Set an isolated ROS_DOMAIN_ID}"
@@ -18,7 +18,8 @@ cp /usr/share/wolf/source-revisions.json .
 (cd "$here" && sha256sum run_spot_kinova.sh spot_kinova_probe.py spot_kinova_limits.py) > qualification-tool-digests.txt
 robot=${3:-spot}
 description_share="$(ros2 pkg prefix --share "${robot}_description")"
-export GZ_SIM_RESOURCE_PATH="${description_share%/*}${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+sensors_share="$(ros2 pkg prefix --share sensors_description)"
+export GZ_SIM_RESOURCE_PATH="${description_share%/*}:${sensors_share%/*}${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
 arm_args=()
 probe_args=(--case "$case_name")
 if [[ "$robot" == vision60 ]]; then

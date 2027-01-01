@@ -18,7 +18,9 @@ docker run --rm --init --shm-size=256m \
 Select `restart` to exercise emergency stop, verify that replay cannot rearm
 the controller, and request stand-up after measuring that the arm has settled.
 Select `clock` to exercise pause, resumed streaming after timeout and a
-simulation clock reset during ACTIVE. Run `walking` after stationary trials.
+simulation clock reset during ACTIVE. Select `unpowered-rearm` to verify
+that a stand-up request is rejected when gravity carries the stopped arm to
+a mechanical stop. Run `walking` after stationary trials.
 It commands a bounded forward speed and checks signed motion against both
 odometry and Gazebo world poses, four-foot swing and Cartesian motion over
 the same interval. The test compares

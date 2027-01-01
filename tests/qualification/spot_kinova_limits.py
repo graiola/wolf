@@ -36,11 +36,13 @@ def arm_limits(robot_description):
     return limits
 
 
-def evaluate(limits, extrema, incomplete=()):
+def evaluate(limits, extrema, incomplete=(), *, allowed_absent=()):
     """Check all four extrema of every arm actuator separately per control state."""
     failures = [{"state": state, "joint": name, "reason": "incomplete sample"}
                 for state, name in sorted(incomplete)]
     for state in CONTROLLED_STATES:
+        if state in allowed_absent and state not in extrema:
+            continue
         for name, bounds in limits.items():
             values = extrema.get(state, {}).get(name)
             if (not values or len(values) != 4 or not all(math.isfinite(value) for value in values)
@@ -62,7 +64,9 @@ def evaluate(limits, extrema, incomplete=()):
 def replay(urdf, trace):
     limits = arm_limits(urdf)
     summary = next(record for record in reversed(trace) if record["event"] == "summary")
-    return evaluate(limits, summary["state_joint_extrema"], summary.get("incomplete_joint_samples", ()))
+    reset_during_active = any(record["event"] == "clock_reset" for record in trace)
+    return evaluate(limits, summary["state_joint_extrema"], summary.get("incomplete_joint_samples", ()),
+                    allowed_absent=("STANDING_DOWN",) if reset_during_active else ())
 
 
 def main():

@@ -148,7 +148,7 @@ class Probe:
         if not predicate():
             raise RuntimeError(f"Timed out: {label}")
 
-    def command(self, name):
+    def command(self, name, *, rejection_reason=None):
         client = self.node.create_client(Trigger, PREFIX + "/" + name)
         if not client.wait_for_service(timeout_sec=15):
             raise RuntimeError(f"Missing service {name}")
@@ -160,6 +160,8 @@ class Probe:
         emit("service", name=name, success=value.success, message=value.message,
              wall_seconds=time.monotonic() - start_wall,
              sim_seconds=stamp_seconds(self.latest["state"].header.stamp) - start_sim)
+        if rejection_reason:
+            assert not value.success and rejection_reason in value.message, "Unexpected service acceptance or rejection"
         return value.success
 
     def check_arm_mode_guard(self):
@@ -316,6 +318,22 @@ def check_restart_settling(probe, limits):
     raise RuntimeError("Arm did not settle before explicit restart")
 
 
+def check_unpowered_rearm(probe, limits):
+    def at_stop():
+        joints = probe.latest["joints"]
+        positions = dict(zip(joints.name, joints.position))
+        return any(bounds["position_min"] is not None and
+                   min(positions[name] - bounds["position_min"], bounds["position_max"] - positions[name]) < 0.01
+                   for name, bounds in limits.items())
+
+    probe.spin_until(at_stop, 15, "unpowered arm at a mechanical stop")
+    probe.command("stand_up", rejection_reason="clear of their mechanical stops")
+    spin_walltime(probe, 0.65)
+    assert probe.latest["state"].current_state == "IDLE", "Rejected stand-up caused an implicit rearm"
+    emit("unpowered_rearm_rejected", state=probe.latest["state"].current_state)
+
+
+
 def check_reset(probe):
     service = probe.node.create_client(ListControllers, "/controller_manager/list_controllers")
     before_reset = stamp_seconds(probe.latest["state"].header.stamp)
@@ -365,7 +383,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--urdf", type=Path)
     parser.add_argument("--odom-topic", default="/odometry/robot")
-    parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "leg-only"), required=True)
+    parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
     if not leg_only and args.urdf is None:
@@ -460,19 +478,20 @@ def main():
             emit("restart", active=True, hold_drift=drift)
             assert drift <= 0.02, "Restart did not recover stationary arm hold"
 
-        assert probe.command("stand_down"), "Stand-down service failed"
-        probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
-
         if args.case == "clock":
-            assert probe.command("stand_up"), "Stand-up before clock reset failed"
-            probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE before reset")
             check_reset(probe)
+        else:
+            assert probe.command("stand_down"), "Stand-down service failed"
+            probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
+            if args.case == "unpowered-rearm":
+                check_unpowered_rearm(probe, limits)
     finally:
         if truth:
             truth.close()
         probe.walk.publish(Twist())
         if not leg_only:
-            failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples)
+            failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
+                                allowed_absent=("STANDING_DOWN",) if args.case == "clock" else ())
         emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
              incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
         probe.node.destroy_node()
