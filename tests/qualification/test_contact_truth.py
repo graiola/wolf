@@ -26,6 +26,18 @@ class RecessFixtureTest(unittest.TestCase):
                 self.assertEqual(names - {"recess"}, {"before", "after", "inside", "outside"})
                 self.assertEqual("recess" in names, not open_recess)
 
+    def test_removable_support_is_its_own_model(self):
+        world = ElementTree.fromstring(
+            '<world><model name="ground_plane"><link><collision><surface/>'
+            '</collision></link></model></world>'
+        )
+        contact_test_ground(world, 0.0, "lf_foot", False, removable_stand_support=True)
+        self.assertIsNone(world.find("./model[@name='ground_plane']/link/collision[@name='recess']"))
+        tile = world.find("./model[@name='qualification_support_tile']")
+        self.assertIsNotNone(tile)
+        self.assertEqual(tile.findtext("static"), "true")
+        self.assertIsNotNone(tile.find("./link/collision[@name='recess']"))
+
 
 def controller_contact(stamp, contact):
     return {"stamp_ns": stamp, "kind": "contacts", "feet": {
