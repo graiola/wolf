@@ -281,6 +281,7 @@ class Probe:
                     target.header = reference.header
                     target.point = reference.pose.position
                     self.tool_target.publish(target)
+                    self.last_tool_command = target
                     commanded_point = xyz(target.point)
                 else:
                     self.reference.publish(reference)
@@ -409,6 +410,24 @@ def check_reset(probe):
     assert controllers.get("wolf_controller") != "active" or (
         stamp < before_reset and state.current_state == "IDLE"
     ), "Controller retained an active session across clock reset"
+
+
+def check_coupled_cancel(probe):
+    client = probe.node.create_client(Trigger, "/wolf_planner/cancel_tool_target")
+    assert client.wait_for_service(timeout_sec=5), "The coupled tool cancellation service is missing"
+    future = client.call_async(Trigger.Request())
+    probe.spin_until(future.done, 5, "cancel the coupled tool command")
+    assert future.result().success, future.result().message
+    hold = xyz(probe.latest["arm"].pose_actual.position)
+    replay = deepcopy(probe.last_tool_command)
+    replay.point.y += 0.04
+    for _ in range(10):
+        probe.tool_target.publish(replay)
+        spin_walltime(probe, 0.02)
+    probe.trace(1.0)
+    drift = math.dist(hold, xyz(probe.latest["arm"].pose_actual.position))
+    emit("coupled_cancel", held_position=hold, rejected_replay_point=xyz(replay.point), drift_metres=drift)
+    assert drift <= 0.01, "Coupled tool cancellation did not hold the measured position"
 
 
 def check_coupled_dropout(probe):
@@ -573,6 +592,7 @@ def main():
     parser.add_argument("--coupled-planner", action="store_true")
     parser.add_argument("--coupled-arm-hold", action="store_true")
     parser.add_argument("--coupled-drop-policy", action="store_true")
+    parser.add_argument("--coupled-cancel-tool", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
@@ -583,6 +603,8 @@ def main():
         parser.error("--coupled-planner requires the stationary, walking or clock case")
     if args.coupled_arm_hold and not (args.coupled_planner and args.case == "walking"):
         parser.error("--coupled-arm-hold requires a coupled walking trial")
+    if args.coupled_cancel_tool and not (args.coupled_planner and args.case == "stationary"):
+        parser.error("--coupled-cancel-tool requires a coupled stationary trial")
     if args.coupled_drop_policy and not args.coupled_planner:
         parser.error("--coupled-drop-policy requires a coupled planner trial")
     if args.walk_leg_only and (not leg_only or args.require_ext):
@@ -713,6 +735,8 @@ def main():
             emit("restart", active=True, hold_drift=drift)
             assert drift <= 0.02, "Restart did not recover stationary arm hold"
 
+        if args.coupled_cancel_tool:
+            check_coupled_cancel(probe)
         if args.coupled_drop_policy:
             check_coupled_dropout(probe)
         elif args.case == "clock":

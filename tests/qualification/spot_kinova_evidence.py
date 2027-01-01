@@ -39,7 +39,7 @@ def summary(directory, image_id, collision_path):
         "limit_failures": extrema["limit_failures"],
         "observations": [event for event in events if event["event"] in {
             "arm_loss_hold", "clock_reset", "contact_baseline_trot", "contact_baseline_trot_end",
-            "coupled_planner", "coupled_policy_dropout",
+            "coupled_cancel", "coupled_planner", "coupled_policy_dropout",
             "displacement_before_stop", "legacy_observation", "legacy_planner", "mid_trot_stand_down",
             "missed_touchdown_fault", "movement", "paused_clock", "rejected_reference", "restart",
             "restart_settled", "stance_drift", "tracking_distribution", "unpowered_rearm_rejected",

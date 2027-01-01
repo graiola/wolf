@@ -76,6 +76,9 @@ fi
 if [[ "${WOLF_COUPLED_ARM_HOLD:-}" == 1 ]]; then
     probe_args+=(--coupled-arm-hold)
 fi
+if [[ "${WOLF_COUPLED_CANCEL_TOOL:-}" == 1 ]]; then
+    probe_args+=(--coupled-cancel-tool)
+fi
 if [[ "${WOLF_COUPLED_DROP_POLICY:-}" == 1 ]]; then
     probe_args+=(--coupled-drop-policy)
     export WOLF_PROFILE_SUPPORT_SELECTION=1
