@@ -444,9 +444,11 @@ def check_coupled_dropout(probe):
     rejected = probe.node.create_publisher(LocoManipulationPolicy, PREFIX + "/loco_manipulation/policy", 5)
     probe.spin_until(lambda: rejected.get_subscription_count() > 0, 5, "policy subscriber discovery")
     stopped_at = stamp_seconds(probe.latest["state"].header.stamp)
+    stopped_wall = time.monotonic()
+    log_start = len(Path("launch.log").read_bytes())
     os.kill(pid, signal.SIGSTOP)
     try:
-        deadline = time.monotonic() + 15
+        deadline = stopped_wall + 2.0
         next_publish = time.monotonic()
         transmissions = 0
         while probe.latest["state"].current_state != "IDLE" and time.monotonic() < deadline:
@@ -473,14 +475,19 @@ def check_coupled_dropout(probe):
                 next_publish += 0.02
             rclpy.spin_once(probe.node, timeout_sec=0.005)
         assert transmissions >= 6, "The probe did not exercise every invalid policy"
-        assert "ANOMALY" in probe.states and probe.latest["state"].current_state == "IDLE", (
-            "Invalid or replayed policies renewed the coupled lease")
+        assert probe.latest["state"].current_state == "IDLE", "Invalid or replayed policies renewed the coupled lease"
+        idle_wall_seconds = time.monotonic() - stopped_wall
+        probe.spin_until(lambda: "ANOMALY" in probe.states or
+                         b"Change state to ANOMALY" in Path("launch.log").read_bytes()[log_start:],
+                         2, "controller fault after the policy expired")
         probe.spin_until(lambda: "commanded_efforts" in probe.latest and all(
             value == 0.0 for value in probe.latest["commanded_efforts"].effort), 8, "released arm effort")
         efforts = probe.latest["commanded_efforts"]
         assert set(efforts.name) == ARM_NAMES
         emit("coupled_policy_dropout", state="IDLE", stopped_at=stopped_at,
              idle_at=stamp_seconds(probe.latest["state"].header.stamp),
+             idle_wall_seconds=idle_wall_seconds,
+             anomalous_state_observed="ANOMALY" in probe.states,
              invalid_policy_messages=transmissions,
              invalid_cases=["version", "epoch", "nonfinite_velocity", "replayed_sequence",
                             "out_of_bounds_velocity", "stale_stamp"],
