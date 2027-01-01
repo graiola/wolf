@@ -1,0 +1,49 @@
+{
+  "image_id": "sha256:51c219f2efc09982c7d4b6718d64c771cd1a8742458ae92a0f6291adb089abe8",
+  "source_revisions": {
+    "wolf_revision": "e64c43bc68285607afb1fb07a9fd46bafc0d07d0",
+    "recursive_gitlinks": [
+      "083b11fdbfe0adce4a065c87fd6e18a2eb6d7d6e setup (archive/2026-12-02/feat/ros2-planner-workspace-20-g083b11f)",
+      " a354db43f74cd8cc76f7766e1bcddb2265418ef3 wolf_controller (heads/task/spot-kinova-reference-clock)",
+      " e1100a991ad2537f44a9cac05be86fc4f4f9b72c wolf_controller_core (heads/task/spot-kinova-safety)",
+      " ec306eded17df01f4ac4e10dab0779e230eba7d6 wolf_controller_utils (heads/master)",
+      " 7154fda1623c1b924613962f7537976ecb766414 wolf_descriptions (archive/2026-12-02/ros2-jazzy-gz-20-g7154fda)",
+      " a1720d9114d017f754ecb53ebe39354a35a8ba1c wolf_estimation (heads/task/spot-kinova-lm02)",
+      " 6facb8bb99e80a759f5cd1bff700c799ef9eb258 wolf_msgs (heads/master)",
+      " c22a06ea505f2b144e3e16bca4d3ba2ed8a0186a wolf_planner (archive/2026-12-02/feat/ros2-embedded-mpc-12-gc22a06e)",
+      " 7d8fdbb30ae513e01b61ce3b3293a67b4d584f75 wolf_wbid (heads/task/spot-kinova-wbid)"
+    ],
+    "setup_context_sha256": "0efcdb75c3783f820d6727c461e1780837878854ecf2950708b6ca30bb848a6e"
+  },
+  "legacy_planner_source": "c22a06ea505f2b144e3e16bca4d3ba2ed8a0186a",
+  "results": {
+    "core_cmake_ctest": {
+      "sha256": "28b6d879bcdb915826813064d8e1fba92603900c6cbb93b34358c085dc063b18",
+      "checks": [
+        "100% tests passed, 0 tests failed out of 6",
+        "100% tests passed, 0 tests failed out of 3"
+      ]
+    },
+    "controller_cmake_ctest_spot_urdf_srdf": {
+      "sha256": "6df82178ce2d1eefcc1ac249e14f242213d44ddb82e053567bb8d6356727b371",
+      "checks": [
+        "100% tests passed, 0 tests failed out of 5"
+      ]
+    },
+    "paired_planners_ctest": {
+      "sha256": "9adcac2cea2d815039c36347822ab488dae5d60efd3335c9cd64c0c48180e7d0",
+      "checks": [
+        "NATIVE_CONTROLLER_SMOKE PASS plugin=default active_ticks=1271",
+        "NATIVE_CONTROLLER_SMOKE PASS plugin=adaptive active_ticks=1049",
+        "100% tests passed, 0 tests failed out of 2"
+      ]
+    },
+    "installed_spot_kinova": {
+      "sha256": "240863ee08f329351320cda987495b155f954fe1746fb4a57f2c66888d8b1305",
+      "checks": [
+        "Verified installed Spot+Kinova model with 16 actuator interfaces",
+        "Verified 30 installed ELF artifacts; controller_only=true"
+      ]
+    }
+  }
+}
