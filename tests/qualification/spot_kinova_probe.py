@@ -18,7 +18,8 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
 from wolf_msgs.msg import (
-    Cartesian, CartesianTask, ComTask, ContactForces, ControllerState, LocoManipulationObservation, MpcObservation,
+    Cartesian, CartesianTask, ComTask, ContactForces, ControllerState, LocoManipulationObservation,
+    LocoManipulationPolicy, MpcObservation,
 )
 from wolf_msgs.srv import String
 
@@ -111,6 +112,8 @@ class Probe:
             self.node.create_subscription(LocoManipulationObservation, PREFIX + "/loco_manipulation/observation",
                                           lambda value: self.update("coupled_observation", value),
                                           qos_profile_sensor_data)
+            self.node.create_subscription(LocoManipulationPolicy, PREFIX + "/loco_manipulation/policy",
+                                          lambda value: self.update("coupled_policy", value), qos_profile_sensor_data)
             self.tool_target = self.node.create_publisher(PointStamped, "/wolf_planner/tool_target", 1)
         self.reference = self.node.create_publisher(Cartesian, PREFIX + "/reference/kinova_end_effector", 1)
         self.walk = self.node.create_publisher(Twist, PREFIX + "/twist", 1)
@@ -296,6 +299,13 @@ class Probe:
             arm_reference = commanded_point or (xyz(arm.pose_reference.position) if arm else None)
             if arm_target is not None and arm is not None:
                 position_errors.append(math.dist(arm_reference, xyz(arm.pose_actual.position)))
+            policy = self.latest.get("coupled_policy")
+            policy_sample = {
+                "policy_epoch": policy.epoch, "policy_sequence": policy.sequence,
+                "policy_arm_position": list(policy.joint_position[:4]),
+                "policy_arm_velocity": list(policy.joint_velocity[:4]),
+                "policy_contacts": list(policy.contact),
+            } if policy is not None else {}
             emit("sample", sim_seconds=elapsed, velocity_command=velocity, arm_joints=arm_joint_samples,
                  arm_velocity=xyz(arm.twist_actual.linear) if arm else None,
                  arm_actual=xyz(arm.pose_actual.position) if arm else None,
@@ -306,7 +316,7 @@ class Probe:
                  waist_position=xyz(waist.pose_actual.position), waist_rpy=xyz(waist.rpy_actual),
                  com_position=xyz(com.position_actual), com_reference=xyz(com.position_reference),
                  contacts=dict(zip(contacts.name, contacts.contact)),
-                 desired_contacts=dict(zip(contacts.name, contacts.des_contact)))
+                 desired_contacts=dict(zip(contacts.name, contacts.des_contact)), **policy_sample)
         if position_errors:
             emit("tracking_distribution", count=len(position_errors), maximum=max(position_errors),
                  rms=math.sqrt(sum(error * error for error in position_errors) / len(position_errors)))
@@ -596,6 +606,8 @@ def main():
         assert math.hypot(*initial) > 0.05, "Cartesian telemetry retained its default origin"
         drift = math.dist(resting, initial)
         emit("stance_drift", metres=drift)
+        if drift > 0.02 and probe.coupled:
+            assert probe.command("stand_down"), "Stand-down after stance drift failed"
         assert drift <= 0.02, "Arm drift exceeded the proposed 2 cm motion before command"
         if not probe.coupled:
             probe.check_rejected_references()

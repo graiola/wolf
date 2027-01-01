@@ -47,6 +47,9 @@ def summary(directory, image_id, collision_path):
         "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],
         "solver_feasibility": [dict(field.split("=") for field in row.split()) for row in feasibility],
     }
+    planner_timings = re.findall(r"WOLF_MPC_TIMING (.+)", launch_output)
+    if planner_timings:
+        evidence["mpc_timing"] = [dict(field.split("=") for field in timing.split()) for timing in planner_timings]
     if walking:
         start, end = walking[0], walking[-1]
         delta = [finish - initial for initial, finish in zip(start["base_position"], end["base_position"])]
