@@ -1,7 +1,9 @@
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 
+#include <gz/msgs/double_v.pb.h>
 #include <gz/msgs/int32_v.pb.h>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/EntityComponentManager.hh>
@@ -29,14 +31,22 @@ public:
     last_sample_ = info.simTime;
 
     gz::msgs::Int32_V sample;
+    gz::msgs::Double_V forces;
     const auto seconds = floor<std::chrono::seconds>(info.simTime);
     auto* stamp = sample.mutable_header()->mutable_stamp();
     stamp->set_sec(seconds.count());
     stamp->set_nsec(duration_cast<nanoseconds>(info.simTime - seconds).count());
+    // Double_V has no Header. The first two values carry the same exact
+    // integer seconds and nanoseconds as the contact label message.
+    forces.add_data(static_cast<double>(stamp->sec()));
+    forces.add_data(static_cast<double>(stamp->nsec()));
     for (const auto* foot : feet_) {
-      sample.add_data(groundContact(entities, foot));
+      const auto contact = groundContact(entities, foot);
+      sample.add_data(contact.state);
+      forces.add_data(contact.normal_force);
     }
     publisher_.Publish(sample);
+    force_publisher_.Publish(forces);
   }
 
 private:
@@ -52,26 +62,42 @@ private:
     return name && name->Data() == model;
   }
 
-  static int groundContact(const gz::sim::EntityComponentManager& entities, const char* foot)
+  struct FootContact
   {
-    int state = -1;
+    int state;
+    double normal_force;
+  };
+
+  static FootContact groundContact(const gz::sim::EntityComponentManager& entities, const char* foot)
+  {
+    FootContact result{-1, -1.0};
     entities.Each<components::Name, components::ContactSensorData>(
       [&](gz::sim::Entity collision, const components::Name* name,
           const components::ContactSensorData* contacts) {
         if (name->Data() != foot || !modelIs(entities, collision, "spot")) {
           return true;
         }
-        state = 0;
+        result = {0, 0.0};
         for (const auto& pair : contacts->Data().contact()) {
-          if (modelIs(entities, pair.collision1().id(), "ground_plane") ||
-              modelIs(entities, pair.collision2().id(), "ground_plane")) {
-            state = 1;
-            break;
+          const bool ground_is_first = modelIs(entities, pair.collision1().id(), "ground_plane");
+          if (!ground_is_first && !modelIs(entities, pair.collision2().id(), "ground_plane")) {
+            continue;
+          }
+          result.state = 1;
+          if (!pair.wrench_size() || result.normal_force < 0.0) {
+            result.normal_force = -1.0;
+            continue;
+          }
+          for (const auto& wrench : pair.wrench()) {
+            const auto& foot_wrench = ground_is_first ? wrench.body_2_wrench() : wrench.body_1_wrench();
+            // The qualification world is horizontal. Record the magnitude of
+            // the reported vertical reaction from each physics contact point.
+            result.normal_force += std::abs(foot_wrench.force().z());
           }
         }
         return false;
       });
-    return state;
+    return result;
   }
 
   const std::array<const char*, 4> feet_{
@@ -80,6 +106,8 @@ private:
   gz::transport::Node node_;
   gz::transport::Node::Publisher publisher_{
     node_.Advertise<gz::msgs::Int32_V>("/qualification/foot_contact_truth")};
+  gz::transport::Node::Publisher force_publisher_{
+    node_.Advertise<gz::msgs::Double_V>("/qualification/foot_contact_physics_force")};
 };
 }
 

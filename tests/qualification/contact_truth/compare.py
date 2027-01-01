@@ -3,6 +3,7 @@
 import argparse
 from bisect import bisect_left
 import json
+import math
 from pathlib import Path
 
 
@@ -44,6 +45,35 @@ def nearby(stamps, values, stamp, tolerance):
     return values[closest] if abs(stamp - closest) <= tolerance else None
 
 
+def force_samples(path):
+    for message in rows(path):
+        seconds, nanoseconds, *data = message["data"]
+        if len(data) != len(FEET) or any(not math.isfinite(value) for value in data):
+            raise ValueError(f"invalid Gazebo foot force sample {message}")
+        yield int(seconds) * 1_000_000_000 + int(nanoseconds), data
+
+
+def contact_edges(history, minimum_samples):
+    edges = {True: [], False: []}
+    stable = run_value = previous_stamp = None
+    run_length = 0
+    run_start = 0
+    for stamp, value in history:
+        if value is None or previous_stamp is None or stamp - previous_stamp != SAMPLE_NS:
+            stable = run_value = None
+            run_length = 0
+        if value is not None:
+            if value != run_value:
+                run_value, run_length, run_start = value, 0, stamp
+            run_length += 1
+            if run_length == minimum_samples:
+                if stable is not None and value != stable:
+                    edges[value].append(run_start)
+                stable = value
+        previous_stamp = stamp
+    return edges
+
+
 def match_edges(actual, estimated, window_ns):
     """Match events in temporal order, within less than half a swing period."""
     delays = []
@@ -63,20 +93,21 @@ def match_edges(actual, estimated, window_ns):
             "unmatched_estimates": extras + len(estimated) - index}
 
 
-def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
+def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, physics=()):
     channels = {
         kind: epochs((row["stamp_ns"], row) for row in telemetry if row["kind"] == kind)
         for kind in ("contacts", "normal", "state", "support", "waist")
     }
     counts = {foot: dict(matched=0, truth_unavailable=0, estimate_unavailable=0, false_support=0,
                          missed_support=0, truth_contact=0, truth_no_contact=0,
-                         support_unavailable=0, unsupported_wbc_ns=0)
+                         support_unavailable=0, unsupported_wbc_ns=0, longest_unsupported_wbc_ns=0)
               for foot in FEET}
     edges = {
         foot: {kind: {"delay_ms": [], "unmatched_truth": 0, "unmatched_estimates": 0}
-               for kind in ("touchdown", "liftoff")}
+               for kind in ("touchdown", "liftoff", "sustained_touchdown", "sustained_liftoff")}
         for foot in FEET
     }
+    force_errors = {foot: [] for foot in FEET}
     covered = []
     recorded_epochs = 0
     for epoch, truth_epoch in enumerate(truth):
@@ -91,8 +122,8 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
                             max(0, (current - previous) // SAMPLE_NS - 1)
                             for previous, current in zip(stamps, stamps[1:]))})
         previous = None
-        transitions = {foot: {key: {True: [], False: []} for key in ("truth", "estimated")}
-                       for foot in FEET}
+        histories = {foot: {key: [] for key in ("truth", "estimated")} for foot in FEET}
+        unsupported_intervals = dict.fromkeys(FEET, 0)
         for index, stamp in enumerate(stamps):
             matches = {kind: nearby(timestamps[kind], values[kind], stamp, tolerance) for kind in channels}
             contacts = matches["contacts"]
@@ -104,7 +135,8 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
                       "waist_height_reference_m": waist["height_ref"] if waist else None, "feet": {}}
             # Credit only the span between consecutive observed heartbeats.
             step_ns = stamps[index + 1] - stamp if index + 1 < len(stamps) else 0
-            for foot, truth_value in zip(FEET, truth_epoch[stamp], strict=True):
+            forces = physics[epoch].get(stamp) if epoch < len(physics) else None
+            for foot_index, (foot, truth_value) in enumerate(zip(FEET, truth_epoch[stamp], strict=True)):
                 count = counts[foot]
                 estimate = contacts["feet"].get(foot) if contacts else None
                 estimated = estimate["estimated"] if estimate else None
@@ -115,22 +147,28 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
                     "estimated": estimated,
                     "planned": estimate["planned"] if estimate else None,
                     "selected_support": selected,
+                    "physics_normal_force_n": forces[foot_index] if forces and forces[foot_index] >= 0.0 else None,
                     "estimated_normal_force_n": sum(a * b for a, b in zip(
                         estimate["force_world_n"], terrain["xyz"], strict=True)) if estimate and terrain else None,
                     "desired_normal_force_n": sum(a * b for a, b in zip(
                         desired_force, terrain["xyz"], strict=True)) if desired_force and terrain else None,
                 }
-                if previous is not None and stamp - previous["stamp_ns"] == SAMPLE_NS:
-                    for key in ("truth", "estimated"):
-                        before = previous["feet"][foot][key]
-                        after = sample["feet"][foot][key]
-                        if before is not None and after is not None and after != before:
-                            transitions[foot][key][after].append(stamp)
+                measured_force = sample["feet"][foot]["physics_normal_force_n"]
+                estimated_force = sample["feet"][foot]["estimated_normal_force_n"]
+                if measured_force is not None and estimated_force is not None and truth_value == 1:
+                    force_errors[foot].append(estimated_force - measured_force)
+                for key in ("truth", "estimated"):
+                    histories[foot][key].append((stamp, sample["feet"][foot][key]))
                 count["truth_unavailable"] += truth_value < 0
                 count["estimate_unavailable"] += estimated is None
                 count["support_unavailable"] += selected is None
                 if selected is True and truth_value == 0 and step_ns == SAMPLE_NS:
                     count["unsupported_wbc_ns"] += step_ns
+                    unsupported_intervals[foot] += step_ns
+                    count["longest_unsupported_wbc_ns"] = max(
+                        count["longest_unsupported_wbc_ns"], unsupported_intervals[foot])
+                else:
+                    unsupported_intervals[foot] = 0
                 if estimated is None or truth_value < 0:
                     continue
                 count["matched"] += 1
@@ -143,19 +181,31 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned):
             if aligned is not None:
                 print(json.dumps(sample, separators=(",", ":"), allow_nan=False), file=aligned)
             previous = sample
-        for foot, streams in transitions.items():
-            for kind, landing in (("touchdown", True), ("liftoff", False)):
-                result = match_edges(streams["truth"][landing], streams["estimated"][landing], edge_window)
-                edges[foot][kind]["delay_ms"].extend(result["delay_ms"])
-                for key in ("unmatched_truth", "unmatched_estimates"):
-                    edges[foot][kind][key] += result[key]
+        for foot, streams in histories.items():
+            for minimum_samples, prefix in ((1, ""), (3, "sustained_")):
+                actual = contact_edges(streams["truth"], minimum_samples)
+                estimated = contact_edges(streams["estimated"], minimum_samples)
+                for kind, landing in (("touchdown", True), ("liftoff", False)):
+                    result = match_edges(actual[landing], estimated[landing], edge_window)
+                    totals = edges[foot][prefix + kind]
+                    totals["delay_ms"].extend(result["delay_ms"])
+                    for key in ("unmatched_truth", "unmatched_estimates"):
+                        totals[key] += result[key]
     if not recorded_epochs or not any(count["matched"] for count in counts.values()):
         raise ValueError("the selected time window has no comparable contact samples")
     nsamples = sum(len([stamp for stamp in epoch if start <= stamp < end]) for epoch in truth)
     for foot, count in counts.items():
         if count["support_unavailable"] == nsamples:
             count["unsupported_wbc_ns"] = None
+            count["longest_unsupported_wbc_ns"] = None
         count.update(edges[foot])
+        error = force_errors[foot]
+        if error:
+            count["force_error_when_touching_n"] = {
+                "matched": len(error), "bias": sum(error) / len(error),
+                "rms": math.sqrt(sum(value * value for value in error) / len(error)),
+                "max_abs": max(map(abs, error)),
+            }
     return {"tolerance_ns": tolerance, "edge_window_ns": edge_window, "epochs": covered,
             "telemetry_epochs": {kind: len(data) for kind, data in channels.items()}, "feet": counts}
 
@@ -177,11 +227,13 @@ def main():
         parser.error("require an increasing time window and timestamp tolerance within one truth heartbeat")
     truth = epochs(truth_samples(args.directory / "contact-truth.jsonl"))
     telemetry = rows(args.directory / "contact-estimates.jsonl")
+    force_file = args.directory / "contact-physics-force.jsonl"
+    physics = epochs(force_samples(force_file)) if force_file.exists() else ()
     if args.aligned is None:
-        result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=None)
+        result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=None, physics=physics)
     else:
         with args.aligned.open("x") as stream:
-            result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=stream)
+            result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=stream, physics=physics)
     print(json.dumps(result, indent=2))
 
 

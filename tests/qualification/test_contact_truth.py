@@ -4,7 +4,8 @@ import io
 import json
 import unittest
 
-from contact_truth.compare import FEET, SAMPLE_NS, epochs, match_edges, report
+from contact_truth.compare import FEET, SAMPLE_NS, contact_edges, epochs, match_edges, report
+from contact_truth.stand_down import stand_down_report
 
 
 def controller_contact(stamp, contact):
@@ -38,6 +39,25 @@ class ContactTruthComparisonTest(unittest.TestCase):
         self.assertEqual(result["epochs"][0]["missing_truth_heartbeats"], 1)
         self.assertEqual(result["feet"]["lf_foot"]["truth_unavailable"], 1)
         self.assertEqual(result["feet"]["lf_foot"]["unsupported_wbc_ns"], SAMPLE_NS)
+
+    def test_brief_geometric_contact_does_not_count_as_a_sustained_edge(self):
+        flags = [False, False, False, True, False, True, True, True, False, False, False]
+        edges = contact_edges([(tick * SAMPLE_NS, flag) for tick, flag in enumerate(flags)], 3)
+        self.assertEqual(edges, {True: [5 * SAMPLE_NS], False: [8 * SAMPLE_NS]})
+
+    def test_stand_down_waits_for_selected_and_observed_support(self):
+        def sample(tick, height, supported):
+            feet = {foot: {"truth": supported, "estimated": supported, "selected_support": supported,
+                           "planned": supported} for foot in FEET}
+            return {"epoch": 0, "stamp_ns": tick * SAMPLE_NS, "state": "STANDING_DOWN" if tick else "ACTIVE",
+                    "waist_height_reference_m": height, "feet": feet}
+
+        frames = [sample(0, 0.5, False)]
+        frames.extend(sample(tick, 0.5, True) for tick in range(1, 17))
+        frames.append(sample(17, 0.499, True))
+        self.assertEqual(stand_down_report(frames)["status"], "PASS")
+        frames[1]["waist_height_reference_m"] = 0.49
+        self.assertEqual(stand_down_report(frames)["status"], "FAIL")
 
     def test_edge_match_retains_unmatched_events(self):
         self.assertEqual(match_edges([10, 28, 90], [1, 12, 70, 91], 3),

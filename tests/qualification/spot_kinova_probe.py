@@ -70,9 +70,10 @@ class GazeboPoseStream:
 
 
 class Probe:
-    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot"):
+    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot", expect_missed=False):
         self.node = rclpy.create_node("wolf_lm_probe")
         self.leg_only = leg_only
+        self.expect_missed = expect_missed
         self.latest = {}
         self.states = []
         self.joint_names = set()
@@ -102,7 +103,8 @@ class Probe:
         self.latest[key] = value
         if key == "state" and (not self.states or self.states[-1] != value.current_state):
             self.states.append(value.current_state)
-            emit("state", state=value.current_state, mode=value.current_mode)
+            emit("state", state=value.current_state, mode=value.current_mode,
+                 sim_seconds=stamp_seconds(value.header.stamp))
         if key != "joints":
             return
 
@@ -381,6 +383,25 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
+def check_missed_touchdown(probe):
+    try:
+        probe.trace(8.0, velocity=0.05)
+    except RuntimeError as error:
+        if not str(error).startswith("Robot left ACTIVE") or "ANOMALY" not in probe.states:
+            raise
+    else:
+        raise AssertionError("The recessed floor did not trigger a fault during walking")
+    probe.walk.publish(Twist())
+    probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "IDLE after missed touchdown")
+    spin_walltime(probe, 0.5)
+    assert probe.latest["state"].current_state == "IDLE", "Missed touchdown rearmed without command"
+    joints = probe.latest["joints"]
+    efforts = {name: effort for name, effort in zip(joints.name, joints.effort) if name in ARM_NAMES}
+    if not probe.leg_only:
+        assert len(efforts) == 4 and max(map(abs, efforts.values())) < 1e-8, "Fault left commanded arm effort"
+    emit("missed_touchdown_fault", idle=True, arm_efforts=efforts)
+
+
 def displace_before_stop(probe, truth):
     probe.spin_until(lambda: truth.latest is not None, 10, "Gazebo model pose before displacement")
     initial = truth.latest
@@ -408,6 +429,9 @@ def check_leg_only(probe, *, require_ext, walk=False, mid_trot=False, displaced_
     if require_ext:
         assert probe.latest["state"].current_mode == "EXT", "Paired MPC mode dropped during stance"
         emit("legacy_planner", mode="EXT")
+    if probe.expect_missed:
+        check_missed_touchdown(probe)
+        return
     if walk:
         start_stamp = stamp_seconds(probe.latest["state"].header.stamp)
         emit("contact_baseline_trot", start_sim_seconds=start_stamp)
@@ -442,6 +466,7 @@ def main():
     parser.add_argument("--walk-leg-only", action="store_true")
     parser.add_argument("--mid-trot-stand-down", action="store_true")
     parser.add_argument("--displaced-restart", action="store_true")
+    parser.add_argument("--expect-missed-touchdown", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
@@ -453,12 +478,14 @@ def main():
         parser.error("--mid-trot-stand-down requires a WPG walking trial")
     if args.displaced_restart and not (args.walk_leg_only or args.case == "restart"):
         parser.error("--displaced-restart requires the leg-only WPG or arm restart case")
+    if args.expect_missed_touchdown and not (args.walk_leg_only or args.case == "walking"):
+        parser.error("--expect-missed-touchdown requires a WPG walking trial")
     if not leg_only and args.urdf is None:
         parser.error("--urdf is required for Spot+Kinova trials")
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
     failures = []
     rclpy.init()
-    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic)
+    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown)
     truth = GazeboPoseStream() if args.case == "walking" or args.displaced_restart else None
     try:
         if leg_only:
@@ -471,6 +498,10 @@ def main():
         assert probe.command("stand_up"), "Stand-up service failed"
         probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE")
         probe.check_arm_mode_guard()
+        if args.expect_missed_touchdown:
+            check_missed_touchdown(probe)
+            return int(bool(evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
+                                     allowed_absent=("STANDING_DOWN",))))
         resting = xyz(probe.latest["arm"].pose_actual.position)
         probe.trace(2.0)
         initial = xyz(probe.latest["arm"].pose_actual.position)
@@ -563,7 +594,7 @@ def main():
         probe.walk.publish(Twist())
         if not leg_only:
             failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
-                                allowed_absent=("STANDING_DOWN",) if args.case == "clock" else ())
+                                allowed_absent=("STANDING_DOWN",) if args.case == "clock" or args.expect_missed_touchdown else ())
         emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
              incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
         probe.node.destroy_node()

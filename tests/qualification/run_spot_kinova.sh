@@ -61,8 +61,14 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     stdbuf -oL gz topic -e --json-output -t /qualification/foot_contact_truth \
         > contact-truth.jsonl 2>contact-truth.log &
     recorder_pids+=("$!")
+    stdbuf -oL gz topic -e --json-output -t /qualification/foot_contact_physics_force \
+        > contact-physics-force.jsonl 2>contact-physics-force.log &
+    recorder_pids+=("$!")
     python3 -u "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
+    if [[ "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]]; then
+        probe_args+=(--expect-missed-touchdown)
+    fi
     if [[ "${WOLF_CONTACT_DISPLACED_RESTART:-}" == 1 ]]; then
         probe_args+=(--displaced-restart)
     fi
@@ -98,6 +104,11 @@ timeout 15s ros2 control list_hardware_interfaces > hardware.txt 2>&1 || true
 timeout 15s ros2 control list_controllers > controllers.txt 2>&1 || true
 if LC_ALL=C grep -q 'Unable to find file.*kinova_description' launch.log; then
     printf 'Gazebo could not load the full Kinova geometry\n' >&2
+    status=1
+fi
+if [[ "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]] &&
+   ! LC_ALL=C grep -Fq 'WPG touchdown search reached its travel limit' launch.log; then
+    printf 'The recessed floor did not trigger the expected WPG touchdown limit.\n' >&2
     status=1
 fi
 if ((${#recorder_pids[@]})); then
