@@ -155,7 +155,9 @@ class ContactTruthComparisonTest(unittest.TestCase):
 
     def test_edge_match_retains_unmatched_events(self):
         self.assertEqual(match_edges([10, 28, 90], [1, 12, 70, 91], 3),
-                         {"delay_ms": [0.0, 0.0], "unmatched_truth": 1, "unmatched_estimates": 2})
+                         {"delay_ms": [0.0, 0.0],
+                          "unmatched_truth": 1, "unmatched_truth_stamps_ns": [28],
+                          "unmatched_estimates": 2, "unmatched_estimates_stamps_ns": [1, 70]})
 
 
 if __name__ == "__main__":

@@ -260,6 +260,26 @@ profile. Run `stationary` and `walking` separately with
 publishing bounded tool position commands. Each run records the observed
 profile, epoch, state and input lengths, measured tool tracking and arm limits.
 Set `WOLF_COUPLED_ARM_HOLD=1` for the walking trial with a fixed arm target.
+For both walking trials, save the contact comparison with the 100 ms pairing
+window and repeat with 150 ms to expose earlier edges that the baseline
+window omits. Use the same Gazebo timestamps from the `walking` trace
+event for both runs. The 350 ms nominal swing sets the 87.5 ms p95
+edge-error limit for both grades. Review unmatched sustained edge timestamps
+against the scored window and aligned data.
+
+```bash
+for window in 100 150; do
+  python3 /qualification/contact_truth/compare.py /evidence/spot-kinova-walking \
+    --start START_SIM_SECONDS --end END_SIM_SECONDS --edge-window-ms "$window" \
+    --aligned "/evidence/walking-aligned-${window}ms.jsonl" > "/evidence/contact-${window}ms.json"
+  python3 /qualification/contact_truth/grade_trot.py "/evidence/contact-${window}ms.json" \
+    --profile spot-kinova --nominal-swing-ms 350 > "/evidence/grade-${window}ms.json"
+done
+```
+
+Attach both reports to the trial receipt using `--contact-comparison`,
+`--contact-grade`, `--extended-contact-comparison` and `--extended-contact-grade`.
+
 Set `WOLF_COUPLED_CANCEL_TOOL=1` in a stationary run to call the cancellation
 service and check that replaying an earlier command leaves the tool holding.
 Set `WOLF_COUPLED_DROP_POLICY=1` for a separate run that pauses its planner

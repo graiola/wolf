@@ -87,20 +87,22 @@ def contact_edges(history, minimum_samples):
 def match_edges(actual, estimated, window_ns):
     """Match events in temporal order, within less than half a swing period."""
     delays = []
-    missing = 0
-    extras = 0
+    missing = []
+    extras = []
     index = 0
     for stamp in actual:
         while index < len(estimated) and estimated[index] < stamp - window_ns:
+            extras.append(estimated[index])
             index += 1
-            extras += 1
         if index == len(estimated) or estimated[index] > stamp + window_ns:
-            missing += 1
+            missing.append(stamp)
             continue
         delays.append(round((estimated[index] - stamp) / 1e6, 3))
         index += 1
-    return {"delay_ms": delays, "unmatched_truth": missing,
-            "unmatched_estimates": extras + len(estimated) - index}
+    extras.extend(estimated[index:])
+    return {"delay_ms": delays,
+            "unmatched_truth": len(missing), "unmatched_truth_stamps_ns": missing,
+            "unmatched_estimates": len(extras), "unmatched_estimates_stamps_ns": extras}
 
 
 def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, physics=(), poses=()):
@@ -114,7 +116,8 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                          support_unavailable=0, unsupported_wbc_ns=0, longest_unsupported_wbc_ns=0)
               for foot in FEET}
     edges = {
-        foot: {kind: {"delay_ms": [], "unmatched_truth": 0, "unmatched_estimates": 0}
+        foot: {kind: {"delay_ms": [], "unmatched_truth": 0, "unmatched_estimates": 0,
+                      "unmatched_truth_edges": [], "unmatched_estimates_edges": []}
                for kind in ("touchdown", "liftoff", "sustained_touchdown", "sustained_liftoff")}
         for foot in FEET
     }
@@ -214,6 +217,8 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                     totals["delay_ms"].extend(result["delay_ms"])
                     for key in ("unmatched_truth", "unmatched_estimates"):
                         totals[key] += result[key]
+                        totals[f"{key}_edges"].extend(
+                            {"epoch": epoch, "stamp_ns": stamp} for stamp in result[f"{key}_stamps_ns"])
     if not observed_heartbeats or not any(count["matched"] for count in counts.values()):
         raise ValueError("the selected time window has no comparable contact samples")
     for foot, count in counts.items():
