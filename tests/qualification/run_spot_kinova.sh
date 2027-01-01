@@ -58,6 +58,9 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
         --drop-metres "${WOLF_CONTACT_DROP_METRES:-0}"
     sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
     world_args=(world_file:="$PWD/contact-world.sdf")
+    if [[ "${WOLF_CONTACT_REQUIRE_MEASURED:-}" == 1 ]]; then
+        world_args+=(wpg_require_measured_touchdown:=true)
+    fi
     stdbuf -oL gz topic -e --json-output -t /qualification/foot_contact_truth \
         > contact-truth.jsonl 2>contact-truth.log &
     recorder_pids+=("$!")
