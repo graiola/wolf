@@ -1,15 +1,48 @@
 """Add read-only physics contact telemetry to the flat Spot qualification world."""
 
 import argparse
+from copy import deepcopy
+import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def prepare_world(source, output):
+def contact_test_ground(world, drop):
+    """Put a recessed tile below the left forefoot path on the flat Spot gait."""
+    link = world.find("./model[@name='ground_plane']/link")
+    surface = deepcopy(link.find("./collision/surface"))
+    for element in list(link):
+        if element.tag in {"collision", "visual"}:
+            link.remove(element)
+    x0, x1 = 0.41, 0.56
+    y0, y1 = 0.11, 0.39
+    extent = 5.0
+    tiles = {
+        "before": (-extent, x0, -extent, extent, 0.0),
+        "after": (x1, extent, -extent, extent, 0.0),
+        "inside": (x0, x1, -extent, y0, 0.0),
+        "outside": (x0, x1, y1, extent, 0.0),
+        "recess": (x0, x1, y0, y1, drop),
+    }
+    for name, (left, right, bottom, top, depth) in tiles.items():
+        collision = ET.SubElement(link, "collision", name=name)
+        ET.SubElement(collision, "pose").text = (
+            f"{(left + right) / 2} {(bottom + top) / 2} {-0.1 - depth} 0 0 0"
+        )
+        geometry = ET.SubElement(collision, "geometry")
+        ET.SubElement(ET.SubElement(geometry, "box"), "size").text = f"{right - left} {top - bottom} 0.2"
+        collision.append(deepcopy(surface))
+
+
+def prepare_world(source, output, drop=0.0):
     tree = ET.parse(source)
     world = tree.find("world")
     if world is None or world.find("./model[@name='ground_plane']") is None:
         raise ValueError("the contact qualification requires the flat ground_plane world")
+    if not math.isfinite(drop) or not 0.0 <= drop <= 0.10:
+        raise ValueError("the contact test recess must be between zero and 0.10 m")
+    if drop > 0.0:
+        contact_test_ground(world, drop)
     systems = (
         ("Physics", "gz-sim-physics-system"),
         ("SceneBroadcaster", "gz-sim-scene-broadcaster-system"),
@@ -35,5 +68,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--drop-metres", type=float, default=0.0)
     args = parser.parse_args()
-    prepare_world(args.source, args.output)
+    prepare_world(args.source, args.output, args.drop_metres)

@@ -168,8 +168,12 @@ class Probe:
         deadline = time.monotonic() + 15.0
         command = Twist()
         command.linear.x = 0.05
+        next_command = 0.0
         while time.monotonic() < deadline:
-            self.walk.publish(command)
+            now = stamp_seconds(self.latest["state"].header.stamp)
+            if now >= next_command:
+                self.walk.publish(command)
+                next_command = now + 0.04
             rclpy.spin_once(self.node, timeout_sec=0.01)
             planned = self.latest["contacts"]
             swing = [foot for foot, contact in zip(planned.name, planned.des_contact, strict=True)

@@ -147,3 +147,15 @@ time only between consecutive truth heartbeats. Touchdown and liftoff use
 one-to-one edge matches with an 80 ms diagnostic pairing window. Unmatched
 edges remain visible. These windows define comparison mechanics and do not
 set qualification tolerances.
+
+Set `WOLF_CONTACT_MID_TROT_DOWN=1` for the extra stand-down trial. The probe
+requests stand-down while a planned foot is in swing and records that
+request's timestamp and foot names. The estimates trace also records waist
+height and height reference so support before lowering can be checked.
+
+The test-only world generator accepts `WOLF_CONTACT_DROP_METRES` in the
+runner. A nonzero value replaces the infinite plane with a flat floor and a
+recessed tile below the left forefoot path. The default of zero keeps the
+flat world. The generated SDF records the actual terrain geometry. Treat a
+recess trial as a recovery result only if the foot approached the tile and
+the trace showed the intended late or absent contact.

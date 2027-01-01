@@ -54,7 +54,8 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     plugin_dir=$(dirname -- "$(realpath -- "$WOLF_CONTACT_TRUTH_LIB")")
     export GZ_SIM_SYSTEM_PLUGIN_PATH="$plugin_dir${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
     utils_share="$(ros2 pkg prefix --share wolf_description_utils)"
-    python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf
+    python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf \
+        --drop-metres "${WOLF_CONTACT_DROP_METRES:-0}"
     sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
     world_args=(world_file:="$PWD/contact-world.sdf")
     stdbuf -oL gz topic -e --json-output -t /qualification/foot_contact_truth \
