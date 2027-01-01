@@ -69,14 +69,26 @@ def summary(directory, image_id, collision_path):
                 evidence["walking"]["odometry_forward_displacement_metres"] = measurement["forward_displacement"]
             if "gazebo_forward_displacement" in measurement:
                 evidence["walking"]["gazebo_forward_displacement_metres"] = measurement["gazebo_forward_displacement"]
-    if samples and all("waist_rpy" in sample for sample in samples):
+    stability_samples = walking or samples
+    if stability_samples and all("waist_rpy" in sample for sample in stability_samples):
         evidence["stability"] = {
             "peak_abs_waist_roll_pitch_rad": [
-                max(abs(sample["waist_rpy"][axis]) for sample in (walking or samples))
+                max(abs(sample["waist_rpy"][axis]) for sample in stability_samples)
                 for axis in (0, 1)
             ],
-            "minimum_measured_contacts": min(sum(sample["contacts"].values()) for sample in (walking or samples)),
+            "minimum_measured_contacts": min(sum(sample["contacts"].values()) for sample in stability_samples),
         }
+        heights = [sample["com_position"][2] for sample in stability_samples if sample.get("com_position")]
+        if heights:
+            evidence["stability"]["measured_com_height_range_metres"] = [min(heights), max(heights)]
+        if planner_timings:
+            counts = {foot: {"samples": 0, "disagreements": 0} for foot in stability_samples[0]["contacts"]}
+            for sample in stability_samples:
+                for foot, desired in sample["desired_contacts"].items():
+                    if foot in counts and foot in sample["contacts"]:
+                        counts[foot]["samples"] += 1
+                        counts[foot]["disagreements"] += desired != sample["contacts"][foot]
+            evidence["stability"]["planned_vs_estimated_contact"] = counts
     if collision_path:
         result = json.loads(collision_path.read_text())
         evidence["collision"] = {key: value for key, value in result.items() if key != "excluded_pairs"}
