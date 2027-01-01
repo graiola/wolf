@@ -1,5 +1,6 @@
 """Run a Spot+Kinova WPG trial inside its Jazzy application image."""
 import argparse
+from copy import deepcopy
 import json
 import math
 import os
@@ -419,17 +420,48 @@ def check_coupled_dropout(probe):
     command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\x00", 1)[0].decode()
     if Path(command).name != "wolf_planner_node":
         raise RuntimeError("The qualification planner process is no longer available")
+    probe.spin_until(lambda: "coupled_policy" in probe.latest, 5, "a live policy for rejection checks")
+    valid = deepcopy(probe.latest["coupled_policy"])
+    rejected = probe.node.create_publisher(LocoManipulationPolicy, PREFIX + "/loco_manipulation/policy", 5)
+    probe.spin_until(lambda: rejected.get_subscription_count() > 0, 5, "policy subscriber discovery")
     stopped_at = stamp_seconds(probe.latest["state"].header.stamp)
     os.kill(pid, signal.SIGSTOP)
     try:
-        probe.spin_until(lambda: "ANOMALY" in probe.states and probe.latest["state"].current_state == "IDLE",
-                         15, "safe stop after the coupled policy stream expired")
+        deadline = time.monotonic() + 15
+        next_publish = time.monotonic()
+        transmissions = 0
+        while probe.latest["state"].current_state != "IDLE" and time.monotonic() < deadline:
+            if time.monotonic() >= next_publish:
+                invalid = deepcopy(valid)
+                invalid.sequence += 10_000 + transmissions
+                invalid.header.stamp = probe.latest["state"].header.stamp
+                case = transmissions % 5
+                if case == 0:
+                    invalid.version += 1
+                elif case == 1:
+                    invalid.epoch += 1
+                elif case == 2:
+                    invalid.joint_velocity[0] = float("nan")
+                elif case == 3:
+                    invalid.sequence = valid.sequence
+                else:
+                    invalid.header.stamp.sec = 0
+                    invalid.header.stamp.nanosec = 0
+                rejected.publish(invalid)
+                transmissions += 1
+                next_publish += 0.02
+            rclpy.spin_once(probe.node, timeout_sec=0.005)
+        assert transmissions >= 5, "The probe did not exercise every invalid policy"
+        assert "ANOMALY" in probe.states and probe.latest["state"].current_state == "IDLE", (
+            "Invalid or replayed policies renewed the coupled lease")
         probe.spin_until(lambda: "commanded_efforts" in probe.latest and all(
             value == 0.0 for value in probe.latest["commanded_efforts"].effort), 8, "released arm effort")
         efforts = probe.latest["commanded_efforts"]
         assert set(efforts.name) == ARM_NAMES
         emit("coupled_policy_dropout", state="IDLE", stopped_at=stopped_at,
              idle_at=stamp_seconds(probe.latest["state"].header.stamp),
+             invalid_policy_messages=transmissions,
+             invalid_cases=["version", "epoch", "nonfinite_velocity", "replayed_sequence", "stale_stamp"],
              commanded_arm_efforts=dict(zip(efforts.name, efforts.effort, strict=True)))
     finally:
         os.kill(pid, signal.SIGCONT)
@@ -547,8 +579,8 @@ def main():
     leg_only = args.case == "leg-only"
     if args.require_ext and not leg_only:
         parser.error("--require-ext requires the leg-only case")
-    if args.coupled_planner and args.case not in ("stationary", "walking"):
-        parser.error("--coupled-planner requires the stationary or walking case")
+    if args.coupled_planner and args.case not in ("stationary", "walking", "clock"):
+        parser.error("--coupled-planner requires the stationary, walking or clock case")
     if args.coupled_arm_hold and not (args.coupled_planner and args.case == "walking"):
         parser.error("--coupled-arm-hold requires a coupled walking trial")
     if args.coupled_drop_policy and not args.coupled_planner:
@@ -648,7 +680,7 @@ def main():
             assert tracking_passed, "Arm motion or final error failed"
             assert walking_passed, "Forward WPG motion or four-foot swing failed"
 
-        if args.case == "clock":
+        if args.case == "clock" and not probe.coupled:
             pause_and_resume(probe)
         if args.case != "restart" and not probe.coupled:
             probe.trace(1.0)

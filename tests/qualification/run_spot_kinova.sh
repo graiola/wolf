@@ -20,9 +20,9 @@ if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
     planner_args=(launch_planner:=true planner_type:="$WOLF_LEGACY_PLANNER" planner_autostart:=true)
 fi
 if [[ -n "${WOLF_COUPLED_PLANNER:-}" ]]; then
-    if [[ ! "$case_name" =~ ^(stationary|walking)$ ||
+    if [[ ! "$case_name" =~ ^(stationary|walking|clock)$ ||
           ! "$WOLF_COUPLED_PLANNER" =~ ^(default|adaptive)$ || -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
-        printf 'WOLF_COUPLED_PLANNER requires the stationary or walking arm case and default or adaptive.\n' >&2
+        printf 'WOLF_COUPLED_PLANNER requires a stationary, walking or clock arm case and default or adaptive.\n' >&2
         exit 2
     fi
     planner_args=(launch_planner:=true planner_type:="$WOLF_COUPLED_PLANNER" planner_autostart:=true
