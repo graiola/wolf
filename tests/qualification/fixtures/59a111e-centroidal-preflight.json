@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "samples": 128,
+  "original_nq_nv": [
+    24,
+    22
+  ],
+  "scalar_nq_nv": [
+    22,
+    22
+  ],
+  "mass_kg": 26.138219999999993,
+  "shoulder_0_10_rad_s_linear_momentum_norm": 0.05167868911434066,
+  "shoulder_0_10_rad_s_angular_momentum_norm": 0.03229595601265388,
+  "centroidal_map_change_norm_for_0_05_rad_shoulder": 0.06293341360770925,
+  "max_absolute_errors": {
+    "tool_transform": 0.0,
+    "com": 0.0,
+    "centroidal_map": 0.0,
+    "mass_matrix": 0.0
+  }
+}

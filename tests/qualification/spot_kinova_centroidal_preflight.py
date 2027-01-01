@@ -80,12 +80,22 @@ def main():
         reference = model_values(original, original_data, lift_coordinates(original, scalar, angles))
         actual = model_values(scalar, scalar_data, angles)
         errors = np.maximum(errors, [np.max(np.abs(a - b)) for a, b in zip(reference, actual)])
-    passed = bool(np.all(errors < 1e-10))
+    shoulder = scalar.joints[scalar.getJointId("kinova_joint_2")]
+    momentum_map = pin.computeCentroidalMap(scalar, scalar_data, home).copy()
+    moving_arm_momentum = 0.10 * momentum_map[:, shoulder.idx_v]
+    perturbed_home = home.copy()
+    perturbed_home[shoulder.idx_q] += 0.05
+    map_change = np.linalg.norm(pin.computeCentroidalMap(scalar, scalar_data, perturbed_home) - momentum_map)
+    passed = bool(np.all(errors < 1e-10) and np.linalg.norm(moving_arm_momentum) > 1e-8 and map_change > 1e-8)
     print(json.dumps({
         "status": "PASS" if passed else "FAIL",
         "samples": samples,
         "original_nq_nv": [original.nq, original.nv],
         "scalar_nq_nv": [scalar.nq, scalar.nv],
+        "mass_kg": float(pin.computeTotalMass(scalar)),
+        "shoulder_0_10_rad_s_linear_momentum_norm": float(np.linalg.norm(moving_arm_momentum[:3])),
+        "shoulder_0_10_rad_s_angular_momentum_norm": float(np.linalg.norm(moving_arm_momentum[3:])),
+        "centroidal_map_change_norm_for_0_05_rad_shoulder": float(map_change),
         "max_absolute_errors": dict(zip(("tool_transform", "com", "centroidal_map", "mass_matrix"), errors.tolist())),
     }, indent=2))
     return not passed

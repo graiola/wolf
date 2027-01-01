@@ -56,8 +56,13 @@ def summary(directory, image_id, collision_path):
             "swing_feet": sorted({name for sample in walking for name, landed in sample["contacts"].items()
                                   if not landed}),
         }
-        if walking_events and "gazebo_forward_displacement" in walking_events[-1]:
-            evidence["walking"]["gazebo_forward_displacement_metres"] = walking_events[-1]["gazebo_forward_displacement"]
+        if walking_events:
+            measurement = walking_events[-1]
+            evidence["walking"]["odometry_displacement_metres"] = measurement["planar_displacement"]
+            if "forward_displacement" in measurement:
+                evidence["walking"]["odometry_forward_displacement_metres"] = measurement["forward_displacement"]
+            if "gazebo_forward_displacement" in measurement:
+                evidence["walking"]["gazebo_forward_displacement_metres"] = measurement["gazebo_forward_displacement"]
     if samples and all("waist_rpy" in sample for sample in samples):
         evidence["stability"] = {
             "peak_abs_waist_roll_pitch_rad": [
