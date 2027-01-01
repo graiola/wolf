@@ -454,7 +454,7 @@ def check_coupled_dropout(probe):
                 invalid = deepcopy(valid)
                 invalid.sequence += 10_000 + transmissions
                 invalid.header.stamp = probe.latest["state"].header.stamp
-                case = transmissions % 5
+                case = transmissions % 6
                 if case == 0:
                     invalid.version += 1
                 elif case == 1:
@@ -463,6 +463,8 @@ def check_coupled_dropout(probe):
                     invalid.joint_velocity[0] = float("nan")
                 elif case == 3:
                     invalid.sequence = valid.sequence
+                elif case == 4:
+                    invalid.joint_velocity[2] = 100.0
                 else:
                     invalid.header.stamp.sec = 0
                     invalid.header.stamp.nanosec = 0
@@ -470,7 +472,7 @@ def check_coupled_dropout(probe):
                 transmissions += 1
                 next_publish += 0.02
             rclpy.spin_once(probe.node, timeout_sec=0.005)
-        assert transmissions >= 5, "The probe did not exercise every invalid policy"
+        assert transmissions >= 6, "The probe did not exercise every invalid policy"
         assert "ANOMALY" in probe.states and probe.latest["state"].current_state == "IDLE", (
             "Invalid or replayed policies renewed the coupled lease")
         probe.spin_until(lambda: "commanded_efforts" in probe.latest and all(
@@ -480,7 +482,8 @@ def check_coupled_dropout(probe):
         emit("coupled_policy_dropout", state="IDLE", stopped_at=stopped_at,
              idle_at=stamp_seconds(probe.latest["state"].header.stamp),
              invalid_policy_messages=transmissions,
-             invalid_cases=["version", "epoch", "nonfinite_velocity", "replayed_sequence", "stale_stamp"],
+             invalid_cases=["version", "epoch", "nonfinite_velocity", "replayed_sequence",
+                            "out_of_bounds_velocity", "stale_stamp"],
              commanded_arm_efforts=dict(zip(efforts.name, efforts.effort, strict=True)))
     finally:
         os.kill(pid, signal.SIGCONT)
@@ -635,6 +638,12 @@ def main():
         probe.spin_until(lambda: set(probe.latest) >= {"joints", "state", "contacts", "odom", "arm", "waist", "com"}
                          and len(probe.joint_names) >= 16, 90, "actuator and controller telemetry")
         assert len(probe.joint_names) == 16 and ARM_NAMES <= probe.joint_names
+        if probe.coupled:
+            probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "observe startup IDLE")
+            idle_since = stamp_seconds(probe.latest["state"].header.stamp)
+            probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE" and
+                             stamp_seconds(probe.latest["state"].header.stamp) >= idle_since + 0.1,
+                             10, "observe a running idle controller before stand-up")
         assert probe.command("stand_up"), "Stand-up service failed"
         probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 12, "observe ACTIVE")
         if probe.coupled:
