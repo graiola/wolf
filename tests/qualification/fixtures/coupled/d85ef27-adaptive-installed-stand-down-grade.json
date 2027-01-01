@@ -1,0 +1,8 @@
+{
+  "status": "FAIL",
+  "first_lowering_ns": 36036000000,
+  "confirmed_support_before_lowering_ns": 0,
+  "required_support_ns": 60000000,
+  "lowering_detected_at_delta_m": 0.0001,
+  "new_swings": []
+}
