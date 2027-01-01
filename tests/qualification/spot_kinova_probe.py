@@ -81,8 +81,19 @@ class Probe:
             if state_name != self.last_configuration_state or stamp - self.last_configuration_time >= 0.04:
                 self.last_configuration_state = state_name
                 self.last_configuration_time = stamp
+                waist = self.latest.get("waist")
+                contacts = self.latest.get("contacts")
                 emit("joint_configuration", state=state_name, sim_seconds=stamp,
-                     positions=dict(zip(value.name, value.position)))
+                     positions=dict(zip(value.name, value.position)),
+                     arm_velocity={name: speed for name, speed in zip(value.name, value.velocity)
+                                   if name in ARM_NAMES},
+                     arm_efforts={name: effort for name, effort in zip(value.name, value.effort)
+                                  if name in ARM_NAMES},
+                     waist_position=xyz(waist.pose_actual.position) if waist else None,
+                     waist_rpy=xyz(waist.rpy_actual) if waist else None,
+                     measured_contacts=dict(zip(contacts.name, contacts.contact)) if contacts else None,
+                     desired_contacts=dict(zip(contacts.name, contacts.des_contact)) if contacts else None)
+
 
     def spin_until(self, predicate, timeout, label):
         deadline = time.monotonic() + timeout

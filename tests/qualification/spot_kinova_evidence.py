@@ -20,7 +20,9 @@ def summary(directory, image_id, collision_path):
         raise ValueError("The trial has no final limit summary")
 
     launch_log = directory / "launch.log"
-    timings = re.findall(r"WOLF_WBID_TIMING (.+)", launch_log.read_text())
+    launch_output = launch_log.read_text()
+    timings = re.findall(r"WOLF_WBID_TIMING (.+)", launch_output)
+    feasibility = re.findall(r"WOLF_WBID_FEASIBILITY (.+)", launch_output)
     evidence = {
         "trial": directory.name,
         "image_id": image_id,
@@ -40,6 +42,7 @@ def summary(directory, image_id, collision_path):
             "rejected_reference", "stance_drift", "tracking_distribution",
         }],
         "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],
+        "solver_feasibility": [dict(field.split("=") for field in row.split()) for row in feasibility],
     }
     if walking:
         evidence["walking"] = {

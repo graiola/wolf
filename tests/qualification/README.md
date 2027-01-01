@@ -68,8 +68,19 @@ QP timing distributions at IDLE. For publication, summarize completed trials
 with their exact image ID and optional mesh replay report.
 
 ```bash
-python3 tests/qualification/spot_kinova_evidence.py /evidence/stationary   --image-id "$(docker image inspect wolf-app:jazzy --format '{{.Id}}')"   --collision /evidence/stationary-collision.json
+python3 tests/qualification/spot_kinova_evidence.py /evidence/stationary \
+  --image-id "$(docker image inspect wolf-app:jazzy --format '{{.Id}}')" \
+  --collision /evidence/stationary-collision.json
 ```
 
 [The 830619e trial summaries](fixtures/830619e-trial-summaries.jsonl) capture
 the exact image's stationary pass and the walking and recovery failures.
+
+WBID's native arm collision test accepts an optional path to the exact
+expanded Spot+Kinova URDF after the Jazzy application overlay is sourced.
+The same native guard must accept the semantic posture and reject the
+folded-arm fixture with real installed package meshes.
+
+```bash
+./build/wolf_wbid/arm_self_collision_test /evidence/stationary/spot-kinova.urdf
+```
