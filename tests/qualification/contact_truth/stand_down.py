@@ -34,7 +34,9 @@ def stand_down_report(samples, min_support_ns=60_000_000, lowering_metres=0.0001
             stable_since = None
         if solid and stable_since is None:
             stable_since = stamp
-        if contiguous:
+        # A pair already in swing when STANDING_DOWN is entered belongs to
+        # the preceding WPG command. Compare consecutive stand-down frames.
+        if contiguous and previous["state"] == "STANDING_DOWN":
             new_swings.extend({"stamp_ns": stamp, "foot": foot} for foot in FEET
                               if previous["feet"][foot]["planned"] is True and feet[foot]["planned"] is False)
         height = row["waist_height_reference_m"]

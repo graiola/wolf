@@ -51,8 +51,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("summary", type=Path)
     parser.add_argument("--profile", required=True, choices=("leg-only", "spot-kinova"))
+    parser.add_argument("--nominal-swing-ms", type=float, help="override with the tested configuration's gait timing")
     args = parser.parse_args()
-    time = 222.0 if args.profile == "leg-only" else 333.0
+    if args.nominal_swing_ms is not None and (not math.isfinite(args.nominal_swing_ms) or args.nominal_swing_ms <= 0):
+        parser.error("--nominal-swing-ms must be finite and positive")
+    time = args.nominal_swing_ms if args.nominal_swing_ms is not None else (222.0 if args.profile == "leg-only" else 333.0)
     result = grade_trot(json.loads(args.summary.read_text()), nominal_swing_ms=time)
     print(json.dumps(result, indent=2))
     return int(result["status"] != "PASS")

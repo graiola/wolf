@@ -183,3 +183,9 @@ model-derived normal force while touching. An unavailable wrench is recorded
 separately from zero load. The recessed-world missed-touchdown probe requires
 both an explicit search-limit fault and a stable IDLE state after the fault.
 Use `WOLF_CONTACT_EXPECT_MISSED=1` for this negative-test case.
+
+For the reduced leg-only contact experiment, set `wpg_require_measured_touchdown`
+to true, `default_swing_frequency` to 3.0 Hz and `default_step_height` to
+0.06 m in an isolated copy of the Spot YAML before bringup. Pass
+`--nominal-swing-ms 333.333` to the trot grader for that configuration.
+The baseline `leg-only` grading default is the 4.5 Hz Spot gait.

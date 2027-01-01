@@ -57,6 +57,12 @@ class ContactTruthComparisonTest(unittest.TestCase):
         frames.extend(sample(tick, 0.5, True) for tick in range(1, 17))
         frames.append(sample(17, 0.499, True))
         self.assertEqual(stand_down_report(frames)["status"], "PASS")
+        frames[0]["feet"]["lf_foot"]["planned"] = True
+        frames[1]["feet"]["lf_foot"]["planned"] = False
+        self.assertEqual(stand_down_report(frames)["status"], "PASS")
+        frames[2]["feet"]["rh_foot"]["planned"] = False
+        self.assertEqual(stand_down_report(frames)["status"], "FAIL")
+        frames[2]["feet"]["rh_foot"]["planned"] = True
         frames[1]["waist_height_reference_m"] = 0.49
         self.assertEqual(stand_down_report(frames)["status"], "FAIL")
 
