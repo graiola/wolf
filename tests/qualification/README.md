@@ -189,3 +189,10 @@ to true, `default_swing_frequency` to 3.0 Hz and `default_step_height` to
 0.06 m in an isolated copy of the Spot YAML before bringup. Pass
 `--nominal-swing-ms 333.333` to the trot grader for that configuration.
 The baseline `leg-only` grading default is the 4.5 Hz Spot gait.
+
+The recessed-world runner also records the four Gazebo foot positions. Run
+`grade_recess.py ALIGNED_TRACE TRIAL_DIRECTORY` to verify that the left
+forefoot entered the recess during a nominal touchdown before counting the
+result. Add `--expect-missed` for the missed-touchdown negative test. The arm
+fault check reads the stamped effort command and distinguishes it from the
+measured joint effort while the unpowered arm coasts.

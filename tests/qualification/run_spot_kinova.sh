@@ -66,6 +66,11 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     recorder_pids+=("$!")
     python3 -u "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
+    if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 ]]; then
+        stdbuf -oL gz topic -e --json-output -t /qualification/foot_physics_pose \
+            > contact-physics-pose.jsonl 2>contact-physics-pose.log &
+        recorder_pids+=("$!")
+    fi
     if [[ "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]]; then
         probe_args+=(--expect-missed-touchdown)
     fi

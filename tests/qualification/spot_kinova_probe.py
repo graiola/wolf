@@ -92,6 +92,10 @@ class Probe:
         ):
             self.node.create_subscription(msg, topic, lambda value, k=key: self.update(k, value),
                                           qos_profile_sensor_data)
+        if expect_missed and not leg_only:
+            self.node.create_subscription(JointState, PREFIX + "/support_arm_effort_command",
+                                          lambda value: self.update("commanded_efforts", value),
+                                          qos_profile_sensor_data)
         if leg_only:
             self.node.create_subscription(MpcObservation, PREFIX + "/mpc_observation",
                                           lambda value: self.update("legacy_observation", value),
@@ -395,11 +399,13 @@ def check_missed_touchdown(probe):
     probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "IDLE after missed touchdown")
     spin_walltime(probe, 0.5)
     assert probe.latest["state"].current_state == "IDLE", "Missed touchdown rearmed without command"
-    joints = probe.latest["joints"]
-    efforts = {name: effort for name, effort in zip(joints.name, joints.effort) if name in ARM_NAMES}
+    efforts = {}
     if not probe.leg_only:
-        assert len(efforts) == 4 and max(map(abs, efforts.values())) < 1e-8, "Fault left commanded arm effort"
-    emit("missed_touchdown_fault", idle=True, arm_efforts=efforts)
+        command = probe.latest["commanded_efforts"]
+        assert abs(stamp_seconds(command.header.stamp) - stamp_seconds(probe.latest["state"].header.stamp)) < 0.02
+        efforts = dict(zip(command.name, command.effort, strict=True))
+        assert set(efforts) == ARM_NAMES and all(value == 0.0 for value in efforts.values()), "Fault left commanded arm effort"
+    emit("missed_touchdown_fault", idle=True, commanded_arm_efforts=efforts)
 
 
 def displace_before_stop(probe, truth):

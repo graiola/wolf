@@ -53,6 +53,16 @@ def force_samples(path):
         yield int(seconds) * 1_000_000_000 + int(nanoseconds), data
 
 
+def pose_samples(path):
+    for message in rows(path):
+        stamp = message["header"].get("stamp", {})
+        positions = {
+            pose["name"]: [pose.get("position", {}).get(axis, 0.0) for axis in "xyz"]
+            for pose in message.get("pose", [])
+        }
+        yield int(stamp.get("sec", 0)) * 1_000_000_000 + int(stamp.get("nsec", 0)), positions
+
+
 def contact_edges(history, minimum_samples):
     edges = {True: [], False: []}
     stable = run_value = previous_stamp = None
@@ -93,7 +103,7 @@ def match_edges(actual, estimated, window_ns):
             "unmatched_estimates": extras + len(estimated) - index}
 
 
-def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, physics=()):
+def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, physics=(), poses=()):
     channels = {
         kind: epochs((row["stamp_ns"], row) for row in telemetry if row["kind"] == kind)
         for kind in ("contacts", "normal", "state", "support", "waist")
@@ -136,6 +146,7 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
             # Credit only the span between consecutive observed heartbeats.
             step_ns = stamps[index + 1] - stamp if index + 1 < len(stamps) else 0
             forces = physics[epoch].get(stamp) if epoch < len(physics) else None
+            positions = poses[epoch].get(stamp) if epoch < len(poses) else None
             for foot_index, (foot, truth_value) in enumerate(zip(FEET, truth_epoch[stamp], strict=True)):
                 count = counts[foot]
                 estimate = contacts["feet"].get(foot) if contacts else None
@@ -148,6 +159,7 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                     "planned": estimate["planned"] if estimate else None,
                     "selected_support": selected,
                     "physics_normal_force_n": forces[foot_index] if forces and forces[foot_index] >= 0.0 else None,
+                    "physics_position_m": positions.get(foot) if positions else None,
                     "estimated_normal_force_n": sum(a * b for a, b in zip(
                         estimate["force_world_n"], terrain["xyz"], strict=True)) if estimate and terrain else None,
                     "desired_normal_force_n": sum(a * b for a, b in zip(
@@ -229,11 +241,13 @@ def main():
     telemetry = rows(args.directory / "contact-estimates.jsonl")
     force_file = args.directory / "contact-physics-force.jsonl"
     physics = epochs(force_samples(force_file)) if force_file.exists() else ()
+    pose_file = args.directory / "contact-physics-pose.jsonl"
+    poses = epochs(pose_samples(pose_file)) if pose_file.exists() else ()
     if args.aligned is None:
-        result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=None, physics=physics)
+        result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=None, physics=physics, poses=poses)
     else:
         with args.aligned.open("x") as stream:
-            result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=stream, physics=physics)
+            result = report(truth, telemetry, start=start, end=end, tolerance=tolerance, edge_window=edge_window, aligned=stream, physics=physics, poses=poses)
     print(json.dumps(result, indent=2))
 
 

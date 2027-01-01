@@ -5,9 +5,12 @@
 
 #include <gz/msgs/double_v.pb.h>
 #include <gz/msgs/int32_v.pb.h>
+#include <gz/msgs/pose_v.pb.h>
+#include <gz/msgs/Utility.hh>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/System.hh>
+#include <gz/sim/Util.hh>
 #include <gz/sim/components/ContactSensorData.hh>
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
@@ -32,21 +35,29 @@ public:
 
     gz::msgs::Int32_V sample;
     gz::msgs::Double_V forces;
+    gz::msgs::Pose_V poses;
     const auto seconds = floor<std::chrono::seconds>(info.simTime);
     auto* stamp = sample.mutable_header()->mutable_stamp();
     stamp->set_sec(seconds.count());
     stamp->set_nsec(duration_cast<nanoseconds>(info.simTime - seconds).count());
     // Double_V has no Header. The first two values carry the same exact
     // integer seconds and nanoseconds as the contact label message.
+    *poses.mutable_header() = sample.header();
     forces.add_data(static_cast<double>(stamp->sec()));
     forces.add_data(static_cast<double>(stamp->nsec()));
     for (const auto* foot : feet_) {
       const auto contact = groundContact(entities, foot);
       sample.add_data(contact.state);
       forces.add_data(contact.normal_force);
+      if (contact.link != gz::sim::kNullEntity) {
+        auto* pose = poses.add_pose();
+        gz::msgs::Set(pose, gz::sim::worldPose(contact.link, entities));
+        pose->set_name(entities.Component<components::Name>(contact.link)->Data());
+      }
     }
     publisher_.Publish(sample);
     force_publisher_.Publish(forces);
+    pose_publisher_.Publish(poses);
   }
 
 private:
@@ -66,18 +77,19 @@ private:
   {
     int state;
     double normal_force;
+    gz::sim::Entity link;
   };
 
   static FootContact groundContact(const gz::sim::EntityComponentManager& entities, const char* foot)
   {
-    FootContact result{-1, -1.0};
+    FootContact result{-1, -1.0, gz::sim::kNullEntity};
     entities.Each<components::Name, components::ContactSensorData>(
       [&](gz::sim::Entity collision, const components::Name* name,
           const components::ContactSensorData* contacts) {
         if (name->Data() != foot || !modelIs(entities, collision, "spot")) {
           return true;
         }
-        result = {0, 0.0};
+        result = {0, 0.0, entities.Component<components::ParentEntity>(collision)->Data()};
         for (const auto& pair : contacts->Data().contact()) {
           const bool ground_is_first = modelIs(entities, pair.collision1().id(), "ground_plane");
           if (!ground_is_first && !modelIs(entities, pair.collision2().id(), "ground_plane")) {
@@ -108,6 +120,8 @@ private:
     node_.Advertise<gz::msgs::Int32_V>("/qualification/foot_contact_truth")};
   gz::transport::Node::Publisher force_publisher_{
     node_.Advertise<gz::msgs::Double_V>("/qualification/foot_contact_physics_force")};
+  gz::transport::Node::Publisher pose_publisher_{
+    node_.Advertise<gz::msgs::Pose_V>("/qualification/foot_physics_pose")};
 };
 }
 

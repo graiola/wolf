@@ -7,6 +7,7 @@ import unittest
 from contact_truth.compare import FEET, SAMPLE_NS, contact_edges, epochs, match_edges, report
 from contact_truth.stand_down import stand_down_report
 from contact_truth.grade_trot import grade_trot
+from contact_truth.grade_recess import grade_recess
 
 
 def controller_contact(stamp, contact):
@@ -80,6 +81,18 @@ class ContactTruthComparisonTest(unittest.TestCase):
         self.assertEqual(result["feet"]["lf_foot"]["failures"], ["longest WBC support without ground contact"])
         self.assertEqual(result["feet"]["lh_foot"]["failures"], ["telemetry coverage"])
         self.assertEqual(result["status"], "FAIL")
+
+    def test_recess_requires_physical_approach_before_outcome(self):
+        def sample(tick, position, touching):
+            foot = {"physics_position_m": position, "planned": True, "truth": touching,
+                    "estimated": touching, "selected_support": touching}
+            return {"stamp_ns": tick * SAMPLE_NS, "state": "ACTIVE", "feet": {"lf_foot": foot}}
+
+        flat = [sample(0, [0.39, 0.25, 0.06], False), sample(1, [0.39, 0.25, 0.02], True)]
+        self.assertEqual(grade_recess(flat, missed=False, fault_observed=False)["status"], "FAIL")
+        late = [sample(0, [0.48, 0.25, 0.06], False), sample(1, [0.48, 0.25, 0.01], True)]
+        self.assertEqual(grade_recess(late, missed=False, fault_observed=False)["status"], "PASS")
+        self.assertEqual(grade_recess(late[:1], missed=True, fault_observed=True)["status"], "PASS")
 
     def test_edge_match_retains_unmatched_events(self):
         self.assertEqual(match_edges([10, 28, 90], [1, 12, 70, 91], 3),
