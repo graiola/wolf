@@ -1,4 +1,4 @@
-"""Summarize a completed Spot+Kinova trial and retain evidence digests."""
+"""Summarize a WoLF simulation trial and retain evidence digests."""
 
 import argparse
 import hashlib
@@ -29,7 +29,7 @@ def summary(directory, image_id, collision_path):
         "exit_status": int((directory / "exit-status").read_text()),
         "source_revisions": json.loads((directory / "source-revisions.json").read_text()),
         "sha256": {file.name: hashlib.sha256(file.read_bytes()).hexdigest()
-                   for file in (trace, launch_log, directory / "spot-kinova.urdf")},
+                   for file in (trace, launch_log)},
         "services": duration,
         "states": extrema["states"],
         "controlled_joint_extrema": {
@@ -38,8 +38,10 @@ def summary(directory, image_id, collision_path):
         },
         "limit_failures": extrema["limit_failures"],
         "observations": [event for event in events if event["event"] in {
-            "arm_loss_hold", "clock_reset", "movement", "paused_clock", "restart", "restart_settled",
-            "rejected_reference", "stance_drift", "tracking_distribution", "unpowered_rearm_rejected",
+            "arm_loss_hold", "clock_reset", "contact_baseline_trot", "contact_baseline_trot_end",
+            "displacement_before_stop", "legacy_observation", "legacy_planner", "mid_trot_stand_down",
+            "missed_touchdown_fault", "movement", "paused_clock", "rejected_reference", "restart",
+            "restart_settled", "stance_drift", "tracking_distribution", "unpowered_rearm_rejected",
         }],
         "solver_timing": [dict(field.split("=") for field in timing.split()) for timing in timings],
         "solver_feasibility": [dict(field.split("=") for field in row.split()) for row in feasibility],
@@ -87,15 +89,18 @@ def main():
     parser.add_argument("--contact-grade", type=Path)
     parser.add_argument("--stance-grade", type=Path)
     parser.add_argument("--stand-down-grade", type=Path)
+    parser.add_argument("--recess-grade", type=Path)
     args = parser.parse_args()
     evidence = summary(args.directory, args.image_id, args.collision)
     if args.overlay_revisions:
         evidence["overlay_revisions"] = dict(item.split("=", 1) for item in args.overlay_revisions.read_text().split())
-    for key in ("contact_comparison", "contact_grade", "stance_grade", "stand_down_grade"):
+    for key in ("contact_comparison", "contact_grade", "stance_grade", "stand_down_grade", "recess_grade"):
         path = getattr(args, key)
         if path:
             evidence[key] = json.loads(path.read_text())
-    for name in ("contact-truth.jsonl", "contact-estimates.jsonl", "contact-physics-force.jsonl"):
+    for name in ("spot-kinova.urdf", "spot-kinova.srdf", "spot-leg-controller-params.ros2.yaml",
+                 "qualification-tool-digests.txt", "contact-truth.jsonl", "contact-estimates.jsonl",
+                 "contact-physics-force.jsonl", "contact-physics-pose.jsonl"):
         path = args.directory / name
         if path.is_file():
             evidence["sha256"][name] = hashlib.sha256(path.read_bytes()).hexdigest()

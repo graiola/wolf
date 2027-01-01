@@ -53,6 +53,16 @@ def main():
     fault_observed = "WPG touchdown search reached its travel limit" in (args.trial / "launch.log").read_text()
     result = grade_recess(rows(args.aligned_trace), missed=args.expect_missed,
                           fault_observed=fault_observed, target=args.recess_foot)
+    nominal = result["first_unsupported_nominal_touchdown_ns"]
+    touchdown = result["confirmed_support_over_recess_ns"]
+    if nominal is not None and touchdown is not None:
+        result["touchdown_delay_ns"] = touchdown - nominal
+    if args.expect_missed:
+        fault = next((round(event["sim_seconds"] * 1e9) for event in rows(args.trial / "trace.jsonl")
+                      if event["event"] == "state" and event["state"] == "ANOMALY"), None)
+        result["fault_delay_ns"] = fault - nominal if fault is not None and nominal is not None else None
+        if result["fault_delay_ns"] is None or result["fault_delay_ns"] < 0:
+            result["status"] = "FAIL"
     result["target_foot"] = args.recess_foot
     result["trial_exit_status"] = int((args.trial / "exit-status").read_text())
     if result["trial_exit_status"] != 0:
