@@ -1,6 +1,7 @@
 """Run a Spot+Kinova WPG trial inside its Jazzy application image."""
 import argparse
 from copy import deepcopy
+from hashlib import sha256
 import json
 import math
 import os
@@ -16,6 +17,7 @@ from controller_manager_msgs.srv import ListControllers
 from geometry_msgs.msg import PointStamped, Twist
 from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.serialization import deserialize_message, serialize_message
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
 from wolf_msgs.msg import (
@@ -78,7 +80,7 @@ class GazeboPoseStream:
 
 class Probe:
     def __init__(self, *, leg_only=False, odom_topic="/odometry/robot", expect_missed=False, coupled=False,
-                 coupled_dropout=False):
+                 coupled_dropout=False, powered_park=False):
         self.node = rclpy.create_node("wolf_lm_probe")
         self.leg_only = leg_only
         self.expect_missed = expect_missed
@@ -101,7 +103,7 @@ class Probe:
         ):
             self.node.create_subscription(msg, topic, lambda value, k=key: self.update(k, value),
                                           qos_profile_sensor_data)
-        if (expect_missed or coupled_dropout) and not leg_only:
+        if (expect_missed or coupled_dropout or powered_park) and not leg_only:
             self.node.create_subscription(JointState, PREFIX + "/support_arm_effort_command",
                                           lambda value: self.update("commanded_efforts", value),
                                           qos_profile_sensor_data)
@@ -430,7 +432,7 @@ def check_coupled_cancel(probe):
     assert drift <= 0.01, "Coupled tool cancellation did not hold the measured position"
 
 
-def check_coupled_dropout(probe):
+def check_coupled_dropout(probe, replay_path=None):
     launch_log = Path("launch.log").read_text()
     process = re.search(r"\[wolf_planner_node-\d+\]: process started with pid \[(\d+)\]", launch_log)
     if process is None:
@@ -441,6 +443,17 @@ def check_coupled_dropout(probe):
         raise RuntimeError("The qualification planner process is no longer available")
     probe.spin_until(lambda: "coupled_policy" in probe.latest, 5, "a live policy for rejection checks")
     valid = deepcopy(probe.latest["coupled_policy"])
+    invalid_cases = ["version", "epoch", "nonfinite_velocity", "replayed_sequence",
+                     "out_of_bounds_velocity", "stale_stamp"]
+    previous = None
+    if replay_path:
+        old_policy = replay_path.read_bytes()
+        previous = deserialize_message(old_policy, LocoManipulationPolicy)
+        assert previous.profile == valid.profile and previous.version == valid.version
+        assert previous.epoch != valid.epoch, "The restarted controller repeated the prior process epoch"
+        invalid_cases.append("previous_process_epoch")
+        emit("coupled_process_restart", previous_epoch=previous.epoch, current_epoch=valid.epoch,
+             mode=probe.latest["state"].current_mode, previous_sha256=sha256(old_policy).hexdigest())
     rejected = probe.node.create_publisher(LocoManipulationPolicy, PREFIX + "/loco_manipulation/policy", 5)
     probe.spin_until(lambda: rejected.get_subscription_count() > 0, 5, "policy subscriber discovery")
     stopped_at = stamp_seconds(probe.latest["state"].header.stamp)
@@ -453,28 +466,28 @@ def check_coupled_dropout(probe):
         transmissions = 0
         while probe.latest["state"].current_state != "IDLE" and time.monotonic() < deadline:
             if time.monotonic() >= next_publish:
-                invalid = deepcopy(valid)
+                case = invalid_cases[transmissions % len(invalid_cases)]
+                invalid = deepcopy(previous if case == "previous_process_epoch" else valid)
                 invalid.sequence += 10_000 + transmissions
                 invalid.header.stamp = probe.latest["state"].header.stamp
-                case = transmissions % 6
-                if case == 0:
+                if case == "version":
                     invalid.version += 1
-                elif case == 1:
+                elif case == "epoch":
                     invalid.epoch += 1
-                elif case == 2:
+                elif case == "nonfinite_velocity":
                     invalid.joint_velocity[0] = float("nan")
-                elif case == 3:
+                elif case == "replayed_sequence":
                     invalid.sequence = valid.sequence
-                elif case == 4:
+                elif case == "out_of_bounds_velocity":
                     invalid.joint_velocity[2] = 100.0
-                else:
+                elif case == "stale_stamp":
                     invalid.header.stamp.sec = 0
                     invalid.header.stamp.nanosec = 0
                 rejected.publish(invalid)
                 transmissions += 1
                 next_publish += 0.02
             rclpy.spin_once(probe.node, timeout_sec=0.005)
-        assert transmissions >= 6, "The probe did not exercise every invalid policy"
+        assert transmissions >= len(invalid_cases), "The probe did not exercise every invalid policy"
         assert probe.latest["state"].current_state == "IDLE", "Invalid or replayed policies renewed the coupled lease"
         idle_wall_seconds = time.monotonic() - stopped_wall
         probe.spin_until(lambda: "ANOMALY" in probe.states or
@@ -489,8 +502,7 @@ def check_coupled_dropout(probe):
              idle_wall_seconds=idle_wall_seconds,
              anomalous_state_observed="ANOMALY" in probe.states,
              invalid_policy_messages=transmissions,
-             invalid_cases=["version", "epoch", "nonfinite_velocity", "replayed_sequence",
-                            "out_of_bounds_velocity", "stale_stamp"],
+             invalid_cases=invalid_cases,
              commanded_arm_efforts=dict(zip(efforts.name, efforts.effort, strict=True)))
     finally:
         os.kill(pid, signal.SIGCONT)
@@ -508,11 +520,47 @@ def stamp_seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
 
 
+def check_powered_park(probe):
+    parked = lambda: probe.latest["state"].current_state == "PARKED"
+    probe.spin_until(parked, 5, "observe PARKED")
+    start = stamp_seconds(probe.latest["state"].header.stamp)
+    probe.spin_until(lambda: stamp_seconds(probe.latest["state"].header.stamp) >= start + 0.5,
+                     8, "powered park settling")
+    assert parked(), "Powered park faulted while settling"
+    initial = xyz(probe.latest["arm"].pose_actual.position)
+    probe.spin_until(lambda: stamp_seconds(probe.latest["state"].header.stamp) >= start + 3.5,
+                     12, "observe three seconds of settled powered hold")
+    assert parked(), "Powered park left its hold without a stand-up request"
+    contacts = probe.latest["contacts"]
+    assert sum(contacts.contact) == 4, "Powered park hold lost measured support"
+    drift = math.dist(initial, xyz(probe.latest["arm"].pose_actual.position))
+    command = probe.latest["commanded_efforts"]
+    efforts = dict(zip(command.name, command.effort, strict=True))
+    assert set(efforts) == ARM_NAMES and any(abs(value) > 0.01 for value in efforts.values())
+    assert drift <= 0.01, "Powered park tool drift exceeded 10 mm"
+    restart_index = len(probe.states)
+    assert probe.command("stand_up"), "Powered park could not restart on a stand-up request"
+    assert probe.states[restart_index:] == ["STANDING_UP", "ACTIVE"], "Park restart ran a cold-start or fault path"
+    emit("powered_park_restart", hold_seconds=3.0, tool_drift_metres=drift, arm_efforts=efforts,
+         states=probe.states[restart_index:])
+    assert probe.command("stand_down"), "Second powered stand-down failed"
+    probe.spin_until(parked, 5, "observe the second PARKED state")
+    assert probe.command("emergency_stop"), "Emergency stop from powered park failed"
+    probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 15, "unpowered IDLE after park stop")
+    spin_walltime(probe, 0.5)
+    command = probe.latest["commanded_efforts"]
+    efforts = dict(zip(command.name, command.effort, strict=True))
+    assert probe.latest["state"].current_state == "IDLE"
+    assert abs(stamp_seconds(command.header.stamp) - stamp_seconds(probe.latest["state"].header.stamp)) < 0.02
+    assert set(efforts) == ARM_NAMES and all(value == 0.0 for value in efforts.values())
+    emit("powered_park_emergency_stop", idle=True, arm_efforts=efforts)
+
+
 def check_missed_touchdown(probe):
     try:
         probe.trace(8.0, velocity=0.05)
     except RuntimeError as error:
-        if not str(error).startswith("Robot left ACTIVE") or "ANOMALY" not in probe.states:
+        if not str(error).startswith("Robot left ACTIVE") or (not probe.coupled and "ANOMALY" not in probe.states):
             raise
     else:
         raise AssertionError("The recessed floor did not trigger a fault during walking")
@@ -602,11 +650,15 @@ def main():
     parser.add_argument("--coupled-planner", action="store_true")
     parser.add_argument("--coupled-arm-hold", action="store_true")
     parser.add_argument("--coupled-drop-policy", action="store_true")
+    parser.add_argument("--coupled-replay-policy", type=Path)
     parser.add_argument("--coupled-cancel-tool", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
+    parser.add_argument("--powered-park", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
     leg_only = args.case == "leg-only"
+    if args.powered_park and (args.case != "stationary" or args.coupled_drop_policy):
+        parser.error("--powered-park requires a stationary trial without planner dropout")
     if args.require_ext and not leg_only:
         parser.error("--require-ext requires the leg-only case")
     if args.coupled_planner and args.case not in ("stationary", "walking", "clock"):
@@ -615,6 +667,8 @@ def main():
         parser.error("--coupled-arm-hold requires a coupled walking trial")
     if args.coupled_cancel_tool and not (args.coupled_planner and args.case == "stationary"):
         parser.error("--coupled-cancel-tool requires a coupled stationary trial")
+    if args.coupled_replay_policy and not (args.coupled_drop_policy and args.coupled_replay_policy.is_file()):
+        parser.error("--coupled-replay-policy requires dropout mode and a saved policy file")
     if args.coupled_drop_policy and not args.coupled_planner:
         parser.error("--coupled-drop-policy requires a coupled planner trial")
     if args.walk_leg_only and (not leg_only or args.require_ext):
@@ -634,7 +688,7 @@ def main():
     failures = []
     rclpy.init()
     probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown,
-                  coupled=args.coupled_planner, coupled_dropout=args.coupled_drop_policy)
+                  coupled=args.coupled_planner, coupled_dropout=args.coupled_drop_policy, powered_park=args.powered_park)
     truth = GazeboPoseStream() if args.case == "walking" or args.displaced_restart else None
     try:
         if leg_only:
@@ -664,6 +718,20 @@ def main():
             assert PREFIX + "/mpc_observation" not in dict(probe.node.get_topic_names_and_types())
             emit("coupled_planner", mode="EXT", epoch=observation.epoch, state_dimensions=state_size,
                  input_dimensions=input_size)
+            probe.spin_until(lambda: "coupled_policy" in probe.latest and
+                             probe.latest["coupled_policy"].epoch == observation.epoch,
+                             5, "a policy from the current coupled session")
+            Path("coupled-policy.cdr").write_bytes(serialize_message(probe.latest["coupled_policy"]))
+            assert not probe.command("switch_control_mode", rejection_reason="Stand down and stand up")
+            client = probe.node.create_client(String, PREFIX + "/set_control_mode")
+            assert client.wait_for_service(timeout_sec=10)
+            for unsafe_mode in ("WPG", "RESET"):
+                request = String.Request(data=unsafe_mode)
+                denied = client.call_async(request)
+                probe.spin_until(denied.done, 5, "reject a direct exit from coupled EXT")
+                assert not denied.result().success, "A direct mode switch interrupted coupled arm authority"
+            assert probe.latest["state"].current_mode == "EXT"
+            emit("coupled_direct_mode_rejection", mode="EXT", rejected=["WPG", "RESET", "toggle"])
         else:
             probe.check_arm_mode_guard()
         if args.expect_missed_touchdown:
@@ -754,14 +822,17 @@ def main():
         if args.coupled_cancel_tool:
             check_coupled_cancel(probe)
         if args.coupled_drop_policy:
-            check_coupled_dropout(probe)
+            check_coupled_dropout(probe, args.coupled_replay_policy)
         elif args.case == "clock":
             check_reset(probe)
         else:
             if args.mid_trot_stand_down:
                 probe.start_trot_for_stand_down()
             assert probe.command("stand_down"), "Stand-down service failed"
-            probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
+            if args.powered_park:
+                check_powered_park(probe)
+            else:
+                probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 12, "observe IDLE after stand-down")
             if args.case == "unpowered-rearm":
                 check_unpowered_rearm(probe, limits)
     finally:

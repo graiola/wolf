@@ -7,7 +7,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ARM_JOINTS = tuple(f"kinova_joint_{index}" for index in range(1, 5))
-CONTROLLED_STATES = ("INIT", "STANDING_UP", "ACTIVE", "STANDING_DOWN")
+CONTROLLED_STATES = ("INIT", "STANDING_UP", "ACTIVE", "STANDING_DOWN", "PARKED")
 
 
 def arm_limits(robot_description):
@@ -41,7 +41,7 @@ def evaluate(limits, extrema, incomplete=(), *, allowed_absent=()):
     failures = [{"state": state, "joint": name, "reason": "incomplete sample"}
                 for state, name in sorted(incomplete)]
     for state in CONTROLLED_STATES:
-        if state in allowed_absent and state not in extrema:
+        if (state in allowed_absent or state == "PARKED") and state not in extrema:
             continue
         for name, bounds in limits.items():
             values = extrema.get(state, {}).get(name)

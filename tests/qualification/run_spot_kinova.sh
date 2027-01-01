@@ -73,6 +73,9 @@ probe_args=(--case "$case_name")
 if [[ -n "${WOLF_COUPLED_PLANNER:-}" ]]; then
     probe_args+=(--coupled-planner)
 fi
+if [[ -n "${WOLF_COUPLED_REPLAY_POLICY:-}" ]]; then
+    probe_args+=(--coupled-replay-policy "$WOLF_COUPLED_REPLAY_POLICY")
+fi
 if [[ "${WOLF_COUPLED_ARM_HOLD:-}" == 1 ]]; then
     probe_args+=(--coupled-arm-hold)
 fi
@@ -113,6 +116,10 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     (cd "$here" && sha256sum contact_truth/prepare_world.py contact_truth/record_estimates.py) \
         >> qualification-tool-digests.txt
     world_args=(world_file:="$PWD/contact-world.sdf")
+    if [[ "${WOLF_POWERED_PARK:-}" == 1 ]]; then
+        world_args+=(powered_park:=true)
+        probe_args+=(--powered-park)
+    fi
     if [[ "${WOLF_CONTACT_REQUIRE_MEASURED:-}" == 1 ]]; then
         world_args+=(wpg_require_measured_touchdown:=true)
     fi
@@ -145,6 +152,12 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
         probe_args+=(--walk-leg-only)
     fi
 fi
+if [[ "${WOLF_POWERED_PARK:-}" == 1 &&
+      ("$case_name" != stationary || "${WOLF_CONTACT_REQUIRE_MEASURED:-}" != 1 ||
+       ! -f "${WOLF_CONTACT_TRUTH_LIB:-}") ]]; then
+    printf 'Powered park requires a stationary arm trial with measured foot support.\n' >&2
+    exit 2
+fi
 ros2 launch "${robot}_description" controller.launch.xml gazebo_gui:=false \
     input_device:=none "${planner_args[@]}" "${arm_args[@]}" "${world_args[@]}" > launch.log 2>&1 &
 launch_pid=$!
@@ -166,6 +179,11 @@ trap cleanup EXIT
 status=0
 python3 "$here/spot_kinova_probe.py" "${probe_args[@]}" \
     > trace.jsonl 2>probe.log || status=$?
+if [[ -n "${WOLF_COUPLED_PLANNER:-}" && "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]] &&
+   ! LC_ALL=C grep -q 'Coupled MPC lost scheduled support at' launch.log; then
+    printf 'The coupled trial did not fault for missing planned support.\n' >&2
+    status=1
+fi
 timeout 15s ros2 control list_hardware_interfaces > hardware.txt 2>&1 || true
 timeout 15s ros2 control list_controllers > controllers.txt 2>&1 || true
 if LC_ALL=C grep -q 'Unable to find file.*kinova_description' launch.log; then

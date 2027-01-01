@@ -235,6 +235,20 @@ the trial directory.
 
 ## Coupled MPC
 
+A coupled session returns to WPG Cartesian control through stand-down and a
+fresh stand-up. The mode services reject direct WPG and RESET requests while
+the coupled session owns the arm. For a powered restart, use
+`powered_park:=true` and `wpg_require_measured_touchdown:=true` on the Spot
+Kinova launch. Normal stand-down ends in the supported `PARKED` state with
+the lowered posture held by inverse dynamics. The normal stand-up service
+can then restart directly from the settled posture. An emergency stop or
+fault uses the unpowered recovery path.
+
+Use `WOLF_POWERED_PARK=1` in a stationary qualification run with measured
+contact and the truth observer enabled. The probe verifies powered hold,
+restart, another park, and zero arm effort after an emergency stop.
+
+
 Use the paired Jazzy/Harmonic application with the version 3 Spot+Kinova
 profile. Run `stationary` and `walking` separately with
 `WOLF_COUPLED_PLANNER=default`, then repeat with
