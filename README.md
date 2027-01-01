@@ -81,6 +81,26 @@ The distribution provides quadruped locomotion, not a navigation provider or
 physical hardware driver. ROS 2 diagnostics, native controller services and
 optional visualization tools expose its runtime state.
 
+### Spot + Kinova simulation candidate
+
+Build the controller-only Jazzy image and launch the opt-in arm profile:
+
+```bash
+./setup/install.sh --controller-only --source /absolute/path/to/wolf
+./setup/run_docker.sh -- ros2 launch spot_description controller.launch.xml \
+  arm_name:=kinova gazebo_gui:=false input_device:=none launch_planner:=false
+```
+
+The shared Gazebo system exposes 12 leg and 4 arm effort interfaces.
+The arm holds its semantic joint posture during stand-up and stand-down.
+In ACTIVE WPG, send stamped `wolf_msgs/msg/Cartesian` commands in
+`base_link` to `/wolf_controller/reference/kinova_end_effector`.
+The four-joint Cartesian task tracks tool translation. After 250 ms without
+a fresh command, the task holds the measured tool pose. Stand down and stand
+up again to rearm the command stream. The arm profile supports simulation
+bringup and remains under Gazebo qualification. The existing MPC contract
+requires a leg-only model.
+
 ## MPC and third-party dependencies
 
 The planner builds its embedded SQP/HPIPM numerical backend inside
