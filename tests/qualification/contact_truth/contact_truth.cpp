@@ -73,6 +73,12 @@ private:
     return name && name->Data() == model;
   }
 
+  static bool isSupportSurface(const gz::sim::EntityComponentManager& entities, gz::sim::Entity collision)
+  {
+    return modelIs(entities, collision, "ground_plane") ||
+           modelIs(entities, collision, "qualification_support_tile");
+  }
+
   struct FootContact
   {
     int state;
@@ -91,8 +97,8 @@ private:
         }
         result = {0, 0.0, entities.Component<components::ParentEntity>(collision)->Data()};
         for (const auto& pair : contacts->Data().contact()) {
-          const bool ground_is_first = modelIs(entities, pair.collision1().id(), "ground_plane");
-          if (!ground_is_first && !modelIs(entities, pair.collision2().id(), "ground_plane")) {
+          const bool ground_is_first = isSupportSurface(entities, pair.collision1().id());
+          if (!ground_is_first && !isSupportSurface(entities, pair.collision2().id())) {
             continue;
           }
           result.state = 1;

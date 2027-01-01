@@ -107,6 +107,11 @@ if [[ "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 &&
     printf 'An open recess requires a coupled planned-support-loss trial and the contact observer.\n' >&2
     exit 2
 fi
+if [[ "${WOLF_COUPLED_REMOVE_SUPPORT:-}" == 1 &&
+      (-z "${WOLF_COUPLED_PLANNER:-}" || "$case_name" != stationary || ! -f "${WOLF_CONTACT_TRUTH_LIB:-}") ]]; then
+    printf 'A removable support requires a coupled stationary trial and the contact observer.\n' >&2
+    exit 2
+fi
 if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     if [[ "$robot" != spot || -n "${WOLF_LEGACY_PLANNER:-}" || ! -f "$WOLF_CONTACT_TRUTH_LIB" ]]; then
         printf 'WOLF_CONTACT_TRUTH_LIB requires Spot in WPG and a built contact truth plugin.\n' >&2
@@ -119,6 +124,10 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     recess_args=(--drop-metres "${WOLF_CONTACT_DROP_METRES:-0}" --recess-foot "${WOLF_CONTACT_RECESS_FOOT:-lf_foot}")
     if [[ "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 ]]; then
         recess_args+=(--open-recess)
+    fi
+    if [[ "${WOLF_COUPLED_REMOVE_SUPPORT:-}" == 1 ]]; then
+        recess_args+=(--removable-stand-support)
+        probe_args+=(--coupled-remove-support)
     fi
     python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf "${recess_args[@]}"
     sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
@@ -143,7 +152,8 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     recorder_pids+=("$!")
     python3 "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
-    if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 || "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 ]]; then
+    if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 || "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 ||
+          "${WOLF_COUPLED_REMOVE_SUPPORT:-}" == 1 ]]; then
         stdbuf -oL gz topic -e --json-output -t /qualification/foot_physics_pose \
             > contact-physics-pose.jsonl 2>contact-physics-pose.log &
         recorder_pids+=("$!")
@@ -195,7 +205,8 @@ trap cleanup EXIT
 status=0
 python3 "$here/spot_kinova_probe.py" "${probe_args[@]}" \
     > trace.jsonl 2>probe.log || status=$?
-if [[ -n "${WOLF_COUPLED_PLANNER:-}" && "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]] &&
+if [[ -n "${WOLF_COUPLED_PLANNER:-}" &&
+      ("${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 || "${WOLF_COUPLED_REMOVE_SUPPORT:-}" == 1) ]] &&
    ! LC_ALL=C grep -q 'Coupled MPC lost scheduled support at' launch.log; then
     printf 'The coupled trial did not fault for missing planned support.\n' >&2
     status=1

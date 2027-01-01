@@ -432,7 +432,7 @@ def check_coupled_cancel(probe):
     assert drift <= 0.01, "Coupled tool cancellation did not hold the measured position"
 
 
-def check_coupled_dropout(probe, replay_path=None):
+def planner_process_id():
     launch_log = Path("launch.log").read_text()
     process = re.search(r"\[wolf_planner_node-\d+\]: process started with pid \[(\d+)\]", launch_log)
     if process is None:
@@ -441,6 +441,11 @@ def check_coupled_dropout(probe, replay_path=None):
     command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\x00", 1)[0].decode()
     if Path(command).name != "wolf_planner_node":
         raise RuntimeError("The qualification planner process is no longer available")
+    return pid
+
+
+def check_coupled_dropout(probe, replay_path=None):
+    pid = planner_process_id()
     probe.spin_until(lambda: "coupled_policy" in probe.latest, 5, "a live policy for rejection checks")
     valid = deepcopy(probe.latest["coupled_policy"])
     invalid_cases = ["version", "epoch", "nonfinite_velocity", "replayed_sequence",
@@ -507,6 +512,58 @@ def check_coupled_dropout(probe, replay_path=None):
     finally:
         os.kill(pid, signal.SIGCONT)
     spin_walltime(probe, 0.6)
+    assert probe.latest["state"].current_state == "IDLE", "Resuming the planner rearmed the stopped controller"
+
+
+def check_coupled_support_removal(probe):
+    probe.trace(1.0)
+    policy = deepcopy(probe.latest["coupled_policy"])
+    assert all(policy.contact) and all(probe.latest["contacts"].contact)
+    publisher = probe.node.create_publisher(LocoManipulationPolicy, PREFIX + "/loco_manipulation/policy", 5)
+    probe.spin_until(lambda: publisher.get_subscription_count() > 0, 5, "policy subscriber discovery")
+    stopped_at = stamp_seconds(probe.latest["state"].header.stamp)
+    log_start = Path("launch.log").stat().st_size
+    policy.sequence += 10_000
+    samples = 0
+
+    def keep_stance_policy():
+        nonlocal samples
+        policy.sequence += 1
+        policy.header.stamp = probe.latest["state"].header.stamp
+        publisher.publish(policy)
+        samples += 1
+
+    pid = planner_process_id()
+    os.kill(pid, signal.SIGSTOP)
+    timer = probe.node.create_timer(0.02, keep_stance_policy)
+    try:
+        # Keep the last valid stance policy fresh while disturbing the plant.
+        # This isolates the controller watchdog from the planner's own fallback.
+        keep_stance_policy()
+        with subprocess.Popen(
+            ["gz", "service", "-s", "/world/empty/remove", "--reqtype", "gz.msgs.Entity",
+             "--reptype", "gz.msgs.Boolean", "--timeout", "5000", "--req",
+             'name: "qualification_support_tile" type: MODEL'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as removal:
+            probe.spin_until(lambda: removal.poll() is not None, 6, "remove the left-front support tile")
+            stdout, stderr = removal.communicate()
+        assert removal.returncode == 0 and "data: true" in stdout, stdout + stderr
+        probe.spin_until(lambda: probe.latest["state"].current_state == "IDLE", 8,
+                         "IDLE after removing the left-front support")
+        assert b"Coupled MPC lost scheduled support at lf_foot" in Path("launch.log").read_bytes()[log_start:]
+        state_stamp = stamp_seconds(probe.latest["state"].header.stamp)
+        spin_walltime(probe, 0.25)
+        command = probe.latest["commanded_efforts"]
+        efforts = dict(zip(command.name, command.effort, strict=True))
+        assert set(efforts) == ARM_NAMES and all(value == 0.0 for value in efforts.values())
+        assert abs(stamp_seconds(command.header.stamp) - stamp_seconds(probe.latest["state"].header.stamp)) < 0.02
+        emit("missed_touchdown_fault", idle=True, removed_support="lf_foot", started_at=stopped_at,
+             idle_at=state_stamp, fresh_stance_policies=samples, commanded_arm_efforts=efforts)
+    finally:
+        probe.node.destroy_timer(timer)
+        os.kill(pid, signal.SIGCONT)
+    spin_walltime(probe, 0.5)
     assert probe.latest["state"].current_state == "IDLE", "Resuming the planner rearmed the stopped controller"
 
 
@@ -706,6 +763,7 @@ def main():
     parser.add_argument("--coupled-planner", action="store_true")
     parser.add_argument("--coupled-arm-hold", action="store_true")
     parser.add_argument("--coupled-drop-policy", action="store_true")
+    parser.add_argument("--coupled-remove-support", action="store_true")
     parser.add_argument("--coupled-replay-policy", type=Path)
     parser.add_argument("--coupled-cancel-tool", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
@@ -728,6 +786,8 @@ def main():
         parser.error("--coupled-cancel-tool requires a coupled stationary trial")
     if args.coupled_replay_policy and not (args.coupled_drop_policy and args.coupled_replay_policy.is_file()):
         parser.error("--coupled-replay-policy requires dropout mode and a saved policy file")
+    if args.coupled_remove_support and (not args.coupled_planner or args.case != "stationary"):
+        parser.error("--coupled-remove-support requires a coupled stationary trial")
     if args.coupled_drop_policy and not args.coupled_planner:
         parser.error("--coupled-drop-policy requires a coupled planner trial")
     if args.walk_leg_only and (not leg_only or args.require_ext):
@@ -746,7 +806,8 @@ def main():
     limits = {} if leg_only else arm_limits(args.urdf.read_text())
     failures = []
     rclpy.init()
-    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown,
+    probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic,
+                  expect_missed=args.expect_missed_touchdown or args.coupled_remove_support,
                   coupled=args.coupled_planner, coupled_dropout=args.coupled_drop_policy, powered_park=args.powered_park)
     truth = GazeboPoseStream() if (args.case == "walking" or args.displaced_restart or
                                    args.powered_park_transition_fault) else None
@@ -794,8 +855,11 @@ def main():
             emit("coupled_direct_mode_rejection", mode="EXT", rejected=["WPG", "RESET", "toggle"])
         else:
             probe.check_arm_mode_guard()
-        if args.expect_missed_touchdown:
-            check_missed_touchdown(probe)
+        if args.expect_missed_touchdown or args.coupled_remove_support:
+            if args.coupled_remove_support:
+                check_coupled_support_removal(probe)
+            else:
+                check_missed_touchdown(probe)
             return int(bool(evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
                                      allowed_absent=("STANDING_DOWN",))))
         resting = xyz(probe.latest["arm"].pose_actual.position)
@@ -903,7 +967,8 @@ def main():
             truth.close()
         probe.walk.publish(Twist())
         if not leg_only:
-            skip_stand_down = args.case == "clock" or args.expect_missed_touchdown or args.coupled_drop_policy
+            skip_stand_down = (args.case == "clock" or args.expect_missed_touchdown or
+                               args.coupled_drop_policy or args.coupled_remove_support)
             failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
                                 allowed_absent=("STANDING_DOWN",) if skip_stand_down else (),
                                 require_park=args.powered_park and not args.powered_park_transition_fault)

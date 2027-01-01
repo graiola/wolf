@@ -275,7 +275,13 @@ fresh timestamp and sequence while the new planner is paused.
 The separate `walking` trial with `WOLF_CONTACT_OPEN_RECESS=1`,
 `WOLF_CONTACT_EXPECT_MISSED=1` and the contact observer places an open
 gap under one foot's path. The probe requires the coupled planned-support
-fault and records commanded effort at all four arm joints in IDLE. Run the
+fault and records commanded effort at all four arm joints in IDLE.
+Use `WOLF_COUPLED_REMOVE_SUPPORT=1` for the controller-only watchdog
+check in a separate `stationary` trial. Rebuild the contact observer
+from this revision. The probe pauses the planner, keeps its last valid
+stance policy fresh and removes the left-front support tile in Gazebo.
+The controller must recognize lost scheduled support and reach unpowered
+IDLE while the policy is still fresh. Run the
 `clock` case with each coupled planner
 to check that resetting simulation time invalidates the active session.
 Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and missed
