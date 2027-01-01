@@ -1,0 +1,591 @@
+{
+  "aligned_trace": "946cfb5-wpg-powered-park-aligned.jsonl.gz",
+  "contact_comparison": {
+    "edge_window_ns": 80000000,
+    "epochs": [
+      {
+        "end_ns": 48256000000,
+        "epoch": 0,
+        "missing_truth_heartbeats": 0,
+        "start_ns": 45260000000
+      }
+    ],
+    "expected_heartbeats": 750,
+    "feet": {
+      "lf_foot": {
+        "confirmed_support": 750,
+        "estimate_unavailable": 0,
+        "false_support": 0,
+        "force_error_when_touching_n": {
+          "bias": 51.349897320398995,
+          "matched": 750,
+          "max_abs": 56.66994564136978,
+          "rms": 51.375314485743566
+        },
+        "liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "longest_unsupported_wbc_ns": 0,
+        "matched": 750,
+        "missed_support": 0,
+        "support_compared": 750,
+        "support_unavailable": 0,
+        "sustained_liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "sustained_touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "truth_contact": 750,
+        "truth_no_contact": 0,
+        "truth_unavailable": 0,
+        "unsupported_wbc_ns": 0
+      },
+      "lh_foot": {
+        "confirmed_support": 750,
+        "estimate_unavailable": 0,
+        "false_support": 0,
+        "force_error_when_touching_n": {
+          "bias": 45.3882462382407,
+          "matched": 750,
+          "max_abs": 52.1040788395499,
+          "rms": 45.43115511734808
+        },
+        "liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "longest_unsupported_wbc_ns": 0,
+        "matched": 750,
+        "missed_support": 0,
+        "support_compared": 750,
+        "support_unavailable": 0,
+        "sustained_liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "sustained_touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "truth_contact": 750,
+        "truth_no_contact": 0,
+        "truth_unavailable": 0,
+        "unsupported_wbc_ns": 0
+      },
+      "rf_foot": {
+        "confirmed_support": 750,
+        "estimate_unavailable": 0,
+        "false_support": 0,
+        "force_error_when_touching_n": {
+          "bias": 45.39677761647159,
+          "matched": 750,
+          "max_abs": 45.932419951098574,
+          "rms": 45.39913778695046
+        },
+        "liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "longest_unsupported_wbc_ns": 0,
+        "matched": 750,
+        "missed_support": 0,
+        "support_compared": 750,
+        "support_unavailable": 0,
+        "sustained_liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "sustained_touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "truth_contact": 750,
+        "truth_no_contact": 0,
+        "truth_unavailable": 0,
+        "unsupported_wbc_ns": 0
+      },
+      "rh_foot": {
+        "confirmed_support": 750,
+        "estimate_unavailable": 0,
+        "false_support": 0,
+        "force_error_when_touching_n": {
+          "bias": 47.61241503980392,
+          "matched": 750,
+          "max_abs": 48.39751943587496,
+          "rms": 47.62053252500235
+        },
+        "liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "longest_unsupported_wbc_ns": 0,
+        "matched": 750,
+        "missed_support": 0,
+        "support_compared": 750,
+        "support_unavailable": 0,
+        "sustained_liftoff": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "sustained_touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "touchdown": {
+          "delay_ms": [],
+          "unmatched_estimates": 0,
+          "unmatched_truth": 0
+        },
+        "truth_contact": 750,
+        "truth_no_contact": 0,
+        "truth_unavailable": 0,
+        "unsupported_wbc_ns": 0
+      }
+    },
+    "observed_heartbeats": 750,
+    "telemetry_epochs": {
+      "contacts": 1,
+      "normal": 1,
+      "state": 1,
+      "support": 1,
+      "waist": 1
+    },
+    "tolerance_ns": 3000000,
+    "whole_body_normal_force_n": {
+      "mean_desired": 251.99491633633818,
+      "mean_estimated": 252.35963461108508,
+      "rms_error": 0.364722101191436,
+      "samples": 750
+    }
+  },
+  "controlled_joint_extrema": {
+    "ACTIVE": {
+      "kinova_joint_1": [
+        -2.4943072897020636e-12,
+        -5.897292465439118e-13,
+        6.95651408656392e-13,
+        0.013366156937786507
+      ],
+      "kinova_joint_2": [
+        3.297929475516494,
+        3.397447029882134,
+        0.10759372573422646,
+        1.1111799708341434
+      ],
+      "kinova_joint_3": [
+        4.934133823783748,
+        4.982697090575907,
+        0.20213936239003583,
+        2.6293202385472276
+      ],
+      "kinova_joint_4": [
+        3.1400000000000534,
+        3.140000000000056,
+        2.46034394029912e-13,
+        0.00044583175023632456
+      ]
+    },
+    "INIT": {
+      "kinova_joint_1": [
+        -1.1128077219467806e-15,
+        4.46594881030587e-15,
+        4.898810659873441e-13,
+        0.006668691694915101
+      ],
+      "kinova_joint_2": [
+        3.39118629512796,
+        3.40003440374897,
+        0.05692796815668314,
+        0.5241787938265994
+      ],
+      "kinova_joint_3": [
+        5.000047930105285,
+        5.034907497890196,
+        0.3033165426109704,
+        1.8450452651436393
+      ],
+      "kinova_joint_4": [
+        3.14,
+        3.14,
+        2.0127806756378708e-15,
+        1.6287297272534716e-06
+      ]
+    },
+    "PARKED": {
+      "kinova_joint_1": [
+        -0.0005735215378047595,
+        -1.113152001962403e-12,
+        8.188319813862144e-13,
+        0.004084384298869165
+      ],
+      "kinova_joint_2": [
+        3.4476441444224633,
+        3.469330531644989,
+        0.05405291022442042,
+        0.4522164494305555
+      ],
+      "kinova_joint_3": [
+        5.046919487703413,
+        5.152972143845179,
+        0.00014530963222467684,
+        1.7973294609653234
+      ],
+      "kinova_joint_4": [
+        3.140000000000054,
+        3.1400000000017068,
+        1.704249805514757e-13,
+        5.252140676180743e-05
+      ]
+    },
+    "STANDING_DOWN": {
+      "kinova_joint_1": [
+        -0.0005735215377580302,
+        -6.459275871756013e-13,
+        0.03855135196630695,
+        0.031623656647322036
+      ],
+      "kinova_joint_2": [
+        3.3076190822288885,
+        3.469330531644989,
+        0.09547821838875041,
+        0.8673290670576923
+      ],
+      "kinova_joint_3": [
+        4.957423977609625,
+        5.1529721438451785,
+        0.30789957102430454,
+        2.626473872262825
+      ],
+      "kinova_joint_4": [
+        3.140000000000054,
+        3.1400000000017068,
+        5.1131269357407305e-12,
+        0.00469756599131509
+      ]
+    },
+    "STANDING_UP": {
+      "kinova_joint_1": [
+        -2.5486483321101217e-12,
+        5.171576441163759e-14,
+        1.5759550782423748e-12,
+        0.025796973757022907
+      ],
+      "kinova_joint_2": [
+        3.3443726421825306,
+        3.4868115631497627,
+        0.3027140978208291,
+        0.9593587234605613
+      ],
+      "kinova_joint_3": [
+        4.882451006382425,
+        5.086346173519546,
+        0.5499710144536337,
+        2.440954625131
+      ],
+      "kinova_joint_4": [
+        3.1399999999999935,
+        3.140000000000056,
+        9.647742132100345e-13,
+        0.0008451556216686287
+      ]
+    }
+  },
+  "exit_status": 0,
+  "image_id": "sha256:f7e228e2123704c6d2fb9cd8b3d09b6ad1b65c813d015e48460bc3422c9b1a9a",
+  "limit_failures": [],
+  "observations": [
+    {
+      "event": "stance_drift",
+      "metres": 0.004995498213947957
+    },
+    {
+      "case": "wrong_frame",
+      "event": "rejected_reference",
+      "unchanged": true
+    },
+    {
+      "case": "zero_orientation",
+      "event": "rejected_reference",
+      "unchanged": true
+    },
+    {
+      "case": "stale_stamp",
+      "event": "rejected_reference",
+      "unchanged": true
+    },
+    {
+      "case": "beyond_chain_reach",
+      "event": "rejected_reference",
+      "unchanged": true
+    },
+    {
+      "case": "inside_base_collision",
+      "event": "rejected_reference",
+      "unchanged": true
+    },
+    {
+      "count": 123,
+      "event": "tracking_distribution",
+      "maximum": 0.007004483369610295,
+      "rms": 0.006680379650683532
+    },
+    {
+      "arm_hold": false,
+      "error": 0.006958227303603328,
+      "event": "movement",
+      "final": [
+        0.5872403951414069,
+        -0.006999999999822339,
+        0.6269768305619864
+      ],
+      "initial": [
+        0.5714649514059627,
+        -0.00699999999986939,
+        0.6325058496048378
+      ],
+      "target": [
+        0.5914649514059627,
+        -0.00699999999986939,
+        0.6325058496048378
+      ]
+    },
+    {
+      "count": 18,
+      "event": "tracking_distribution",
+      "maximum": 0.0040750021109961536,
+      "rms": 0.004075002110926418
+    },
+    {
+      "after_resumed_stream": [
+        0.587240547426556,
+        -0.006999999999821724,
+        0.6269789823584181
+      ],
+      "event": "arm_loss_hold",
+      "held_reference": [
+        0.587240547426556,
+        -0.006999999999821724,
+        0.6269789823584181
+      ]
+    },
+    {
+      "arm_efforts": {
+        "kinova_joint_1": -7.991175816024184e-05,
+        "kinova_joint_2": 0.21357195064306805,
+        "kinova_joint_3": -1.7977176852908872,
+        "kinova_joint_4": -0.00010650927227872529
+      },
+      "event": "powered_park_restart",
+      "hold_seconds": 3.0,
+      "states": [
+        "STANDING_UP",
+        "ACTIVE"
+      ],
+      "tool_drift_metres": 7.547863970624334e-13
+    },
+    {
+      "arm_efforts": {
+        "kinova_joint_1": 0.0,
+        "kinova_joint_2": 0.0,
+        "kinova_joint_3": 0.0,
+        "kinova_joint_4": 0.0
+      },
+      "event": "powered_park_emergency_stop",
+      "idle": true
+    }
+  ],
+  "services": [
+    {
+      "event": "service",
+      "message": "Transition completed",
+      "name": "stand_up",
+      "sim_seconds": 20.594,
+      "success": true,
+      "wall_seconds": 45.63083503200323
+    },
+    {
+      "event": "service",
+      "message": "Transition completed",
+      "name": "stand_down",
+      "sim_seconds": 10.097999999999999,
+      "success": true,
+      "wall_seconds": 21.137445280000975
+    },
+    {
+      "event": "service",
+      "message": "Transition completed",
+      "name": "stand_up",
+      "sim_seconds": 10.104,
+      "success": true,
+      "wall_seconds": 18.224700498998573
+    },
+    {
+      "event": "service",
+      "message": "Transition completed",
+      "name": "stand_down",
+      "sim_seconds": 10.064000000000007,
+      "success": true,
+      "wall_seconds": 15.624616713997966
+    },
+    {
+      "event": "service",
+      "message": "Emergency stop accepted",
+      "name": "emergency_stop",
+      "sim_seconds": 0.06099999999999284,
+      "success": true,
+      "wall_seconds": 0.08260257000074489
+    }
+  ],
+  "sha256": {
+    "contact-estimates.jsonl": "6fe0716fced1732f9daef6dfc055e28f3bb1687d3ec54cd1108b73c5725cb820",
+    "contact-physics-force.jsonl": "0c885262a41fdbb74f9924f5c9e972ea2ae0d86a1bc0da91ac56171fe7a1f905",
+    "contact-truth.jsonl": "e90726855848078139aeadff64ae4f6d1ebffc91e54ea0b089771781d7063a9b",
+    "launch.log": "c14efb296a11805cfa3ba160c3359bb207247a66e706dc9daa56aaaf72192e20",
+    "qualification-tool-digests.txt": "dc492d320ac1b494e1025528acc6034b66f2dc8dae84cfece6294692bace5ef5",
+    "spot-kinova.srdf": "d67d0ae3a809c1dd8213518c61cef97d38c2d5989f049ff0304064e22b593557",
+    "spot-kinova.urdf": "0f635c2e4d350c2640bc7a3c345c4f901b1bdd370a2bcc8f8eb621e6c3cb1b8f",
+    "trace.jsonl": "6a7a0a7c53e51d5632092c8c69b92f86574495615ba44c2d6efea80bc0d472cd"
+  },
+  "solver_feasibility": [
+    {
+      "max_box_violation": "0",
+      "max_row_violation": "2.38742359e-12"
+    },
+    {
+      "max_box_violation": "0",
+      "max_row_violation": "2.84217094e-12"
+    },
+    {
+      "max_box_violation": "0",
+      "max_row_violation": "2.84217094e-12"
+    }
+  ],
+  "solver_timing": [
+    {
+      "max_us": "1880.784",
+      "misses": "4",
+      "p50_upper_us": "490.000",
+      "p95_upper_us": "540.000",
+      "p99_upper_us": "570.000",
+      "samples": "26530",
+      "scope": "inverse_dynamics"
+    },
+    {
+      "max_us": "1495.056",
+      "misses": "2",
+      "p50_upper_us": "110.000",
+      "p95_upper_us": "130.000",
+      "p99_upper_us": "140.000",
+      "samples": "26530",
+      "scope": "qp_backend"
+    },
+    {
+      "max_us": "1880.784",
+      "misses": "4",
+      "p50_upper_us": "470.000",
+      "p95_upper_us": "530.000",
+      "p99_upper_us": "560.000",
+      "samples": "46820",
+      "scope": "inverse_dynamics"
+    },
+    {
+      "max_us": "1495.056",
+      "misses": "2",
+      "p50_upper_us": "110.000",
+      "p95_upper_us": "130.000",
+      "p99_upper_us": "200.000",
+      "samples": "46820",
+      "scope": "qp_backend"
+    },
+    {
+      "max_us": "1880.784",
+      "misses": "4",
+      "p50_upper_us": "470.000",
+      "p95_upper_us": "530.000",
+      "p99_upper_us": "560.000",
+      "samples": "46866",
+      "scope": "inverse_dynamics"
+    },
+    {
+      "max_us": "1495.056",
+      "misses": "2",
+      "p50_upper_us": "110.000",
+      "p95_upper_us": "130.000",
+      "p99_upper_us": "200.000",
+      "samples": "46866",
+      "scope": "qp_backend"
+    }
+  ],
+  "source_revisions": {
+    "recursive_gitlinks": [
+      "083b11fdbfe0adce4a065c87fd6e18a2eb6d7d6e setup (archive/2026-12-02/feat/ros2-planner-workspace-20-g083b11f)",
+      " 16fd7652c23aec0543cb359169dc3feded66cc0e wolf_controller (heads/task/spot-kinova-coupled-transport)",
+      " 11b36c5b2940606845092f299a39551b6d95cefa wolf_controller_core (heads/task/spot-kinova-coupled-mode)",
+      " ec306eded17df01f4ac4e10dab0779e230eba7d6 wolf_controller_utils (heads/master)",
+      " 48943932bfd586fa89975140d0eb280f57fd8e60 wolf_descriptions (archive/2026-12-02/ros2-jazzy-gz-22-g4894393)",
+      " a1720d9114d017f754ecb53ebe39354a35a8ba1c wolf_estimation (heads/task/spot-kinova-lm02)",
+      " 258994cfb04d650cf27bb5de6d8e5cd4d43b02fd wolf_msgs (heads/task/spot-kinova-mpc-contract)",
+      " 39206e59589e2fa5709c19cfc10ceb2d8698ce81 wolf_planner (archive/2026-12-02/feat/ros2-embedded-mpc-19-g39206e5)",
+      " c11aec07fce704c2174dc12e15cc100cfdc4181b wolf_wbid (heads/task/spot-kinova-coupled-policy)"
+    ],
+    "setup_context_sha256": "0efcdb75c3783f820d6727c461e1780837878854ecf2950708b6ca30bb848a6e",
+    "wolf_revision": "946cfb54c358f7d5deb0c610bf881718417963cc"
+  },
+  "stability": {
+    "measured_com_height_range_metres": [
+      0.5502903236782228,
+      0.5614985905167476
+    ],
+    "minimum_measured_contacts": 4,
+    "peak_abs_waist_roll_pitch_rad": [
+      0.0002942494638860375,
+      0.014096753160359167
+    ]
+  },
+  "states": [
+    "IDLE",
+    "INIT",
+    "STANDING_UP",
+    "ACTIVE",
+    "STANDING_DOWN",
+    "PARKED",
+    "STANDING_UP",
+    "ACTIVE",
+    "STANDING_DOWN",
+    "PARKED",
+    "IDLE"
+  ],
+  "test_revision": "b05a192",
+  "trial": "exact-powered-park-wpg"
+}
