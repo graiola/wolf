@@ -3,12 +3,28 @@
 import io
 import json
 import unittest
+from xml.etree import ElementTree
 
 from contact_truth.compare import FEET, SAMPLE_NS, contact_edges, epochs, match_edges, report
 from contact_truth.stand_down import stand_down_report
 from contact_truth.grade_trot import grade_trot
 from contact_truth.grade_recess import grade_recess
 from contact_truth.grade_stance import grade_stance
+from contact_truth.prepare_world import contact_test_ground
+
+
+class RecessFixtureTest(unittest.TestCase):
+    def test_open_gap_omits_only_the_recess_tile(self):
+        for open_recess in (False, True):
+            with self.subTest(open_recess=open_recess):
+                world = ElementTree.fromstring(
+                    '<world><model name="ground_plane"><link><collision><surface/>'
+                    '</collision></link></model></world>'
+                )
+                contact_test_ground(world, 0.0 if open_recess else 0.08, "lf_foot", open_recess)
+                names = {tile.get("name") for tile in world.findall("./model/link/collision")}
+                self.assertEqual(names - {"recess"}, {"before", "after", "inside", "outside"})
+                self.assertEqual("recess" in names, not open_recess)
 
 
 def controller_contact(stamp, contact):

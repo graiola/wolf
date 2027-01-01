@@ -13,7 +13,7 @@ RECESS_BOUNDS = {
 }
 
 
-def contact_test_ground(world, drop, foot):
+def contact_test_ground(world, drop, foot, open_recess):
     """Put a recessed tile below the selected foot path on the flat Spot gait."""
     link = world.find("./model[@name='ground_plane']/link")
     surface = deepcopy(link.find("./collision/surface"))
@@ -30,6 +30,8 @@ def contact_test_ground(world, drop, foot):
         "recess": (x0, x1, y0, y1, drop),
     }
     for name, (left, right, bottom, top, depth) in tiles.items():
+        if name == "recess" and open_recess:
+            continue
         collision = ET.SubElement(link, "collision", name=name)
         ET.SubElement(collision, "pose").text = (
             f"{(left + right) / 2} {(bottom + top) / 2} {-0.1 - depth} 0 0 0"
@@ -39,15 +41,17 @@ def contact_test_ground(world, drop, foot):
         collision.append(deepcopy(surface))
 
 
-def prepare_world(source, output, drop=0.0, foot="lf_foot"):
+def prepare_world(source, output, drop=0.0, foot="lf_foot", open_recess=False):
     tree = ET.parse(source)
     world = tree.find("world")
     if world is None or world.find("./model[@name='ground_plane']") is None:
         raise ValueError("the contact qualification requires the flat ground_plane world")
     if not math.isfinite(drop) or not 0.0 <= drop <= 0.10:
         raise ValueError("the contact test recess must be between zero and 0.10 m")
-    if drop > 0.0:
-        contact_test_ground(world, drop, foot)
+    if drop > 0.0 and open_recess:
+        raise ValueError("use a recessed tile or an open gap")
+    if drop > 0.0 or open_recess:
+        contact_test_ground(world, drop, foot, open_recess)
     systems = (
         ("Physics", "gz-sim-physics-system"),
         ("SceneBroadcaster", "gz-sim-scene-broadcaster-system"),
@@ -75,5 +79,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--drop-metres", type=float, default=0.0)
     parser.add_argument("--recess-foot", choices=RECESS_BOUNDS, default="lf_foot")
+    parser.add_argument("--open-recess", action="store_true")
     args = parser.parse_args()
-    prepare_world(args.source, args.output, args.drop_metres, args.recess_foot)
+    prepare_world(args.source, args.output, args.drop_metres, args.recess_foot, args.open_recess)

@@ -110,8 +110,15 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     plugin_dir=$(dirname -- "$(realpath -- "$WOLF_CONTACT_TRUTH_LIB")")
     export GZ_SIM_SYSTEM_PLUGIN_PATH="$plugin_dir${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
     utils_share="$(ros2 pkg prefix --share wolf_description_utils)"
-    python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf \
-        --drop-metres "${WOLF_CONTACT_DROP_METRES:-0}" --recess-foot "${WOLF_CONTACT_RECESS_FOOT:-lf_foot}"
+    recess_args=(--drop-metres "${WOLF_CONTACT_DROP_METRES:-0}" --recess-foot "${WOLF_CONTACT_RECESS_FOOT:-lf_foot}")
+    if [[ "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 ]]; then
+        if [[ -z "${WOLF_COUPLED_PLANNER:-}" || "${WOLF_CONTACT_EXPECT_MISSED:-}" != 1 ]]; then
+            printf 'An open recess requires a coupled planned-support-loss trial.\n' >&2
+            exit 2
+        fi
+        recess_args+=(--open-recess)
+    fi
+    python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf "${recess_args[@]}"
     sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
     (cd "$here" && sha256sum contact_truth/prepare_world.py contact_truth/record_estimates.py) \
         >> qualification-tool-digests.txt
@@ -134,7 +141,7 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     recorder_pids+=("$!")
     python3 "$here/contact_truth/record_estimates.py" > contact-estimates.jsonl 2>contact-estimates.log &
     recorder_pids+=("$!")
-    if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 ]]; then
+    if [[ "${WOLF_CONTACT_DROP_METRES:-0}" != 0 || "${WOLF_CONTACT_OPEN_RECESS:-}" == 1 ]]; then
         stdbuf -oL gz topic -e --json-output -t /qualification/foot_physics_pose \
             > contact-physics-pose.jsonl 2>contact-physics-pose.log &
         recorder_pids+=("$!")
@@ -197,7 +204,7 @@ if LC_ALL=C grep -q 'Unable to find file.*kinova_description' launch.log; then
     printf 'Gazebo could not load the full Kinova geometry\n' >&2
     status=1
 fi
-if [[ "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 ]] &&
+if [[ "${WOLF_CONTACT_EXPECT_MISSED:-}" == 1 && -z "${WOLF_COUPLED_PLANNER:-}" ]] &&
    ! LC_ALL=C grep -Fq 'WPG touchdown search reached its travel limit' launch.log; then
     printf 'The recessed floor did not trigger the expected WPG touchdown limit.\n' >&2
     status=1

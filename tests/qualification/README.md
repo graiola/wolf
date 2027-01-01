@@ -271,7 +271,11 @@ after the planner resumes. For a process-restart check, preserve the
 and controller/planner process with `WOLF_COUPLED_DROP_POLICY=1` and
 `WOLF_COUPLED_REPLAY_POLICY=/evidence/original/coupled-policy.cdr`.
 The probe verifies distinct epochs and submits the old policy with a
-fresh timestamp and sequence while the new planner is paused. Run the
+fresh timestamp and sequence while the new planner is paused.
+The separate `walking` trial with `WOLF_CONTACT_OPEN_RECESS=1`,
+`WOLF_CONTACT_EXPECT_MISSED=1` and the contact observer places an open
+gap under one foot's path. The probe requires the coupled planned-support
+fault and records commanded effort at all four arm joints in IDLE. Run the
 `clock` case with each coupled planner
 to check that resetting simulation time invalidates the active session.
 Set `WOLF_MPC_PROFILE_TIMING=1` to record MPC update percentiles and missed
