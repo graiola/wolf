@@ -528,22 +528,36 @@ def check_powered_park(probe):
                      8, "powered park settling")
     assert parked(), "Powered park faulted while settling"
     initial = xyz(probe.latest["arm"].pose_actual.position)
-    probe.spin_until(lambda: stamp_seconds(probe.latest["state"].header.stamp) >= start + 3.5,
-                     12, "observe three seconds of settled powered hold")
-    assert parked(), "Powered park left its hold without a stand-up request"
-    contacts = probe.latest["contacts"]
-    assert sum(contacts.contact) == 4, "Powered park hold lost measured support"
-    drift = math.dist(initial, xyz(probe.latest["arm"].pose_actual.position))
+    peak_drift = 0.0
+    hold_start = stamp_seconds(probe.latest["state"].header.stamp)
+    last_sample_stamp = hold_start
+    samples = 0
+
+    def complete_hold():
+        nonlocal peak_drift, last_sample_stamp, samples
+        assert parked(), "Powered park left its hold without a stand-up request"
+        assert sum(probe.latest["contacts"].contact) == 4, "Powered park hold lost measured support"
+        peak_drift = max(peak_drift, math.dist(initial, xyz(probe.latest["arm"].pose_actual.position)))
+        stamp = stamp_seconds(probe.latest["state"].header.stamp)
+        if stamp > last_sample_stamp:
+            samples += 1
+            last_sample_stamp = stamp
+        return stamp >= hold_start + 3.0
+
+    probe.spin_until(complete_hold, 12, "observe three seconds of settled powered hold")
     command = probe.latest["commanded_efforts"]
+    state_stamp = stamp_seconds(probe.latest["state"].header.stamp)
+    assert abs(stamp_seconds(command.header.stamp) - state_stamp) < 0.02
     efforts = dict(zip(command.name, command.effort, strict=True))
-    assert set(efforts) == ARM_NAMES and any(abs(value) > 0.01 for value in efforts.values())
-    assert drift <= 0.01, "Powered park tool drift exceeded 10 mm"
+    assert set(efforts) == ARM_NAMES and all(math.isfinite(value) for value in efforts.values())
+    assert any(abs(value) > 0.01 for value in efforts.values()), "Powered hold issued no arm effort"
+    assert samples >= 25 and peak_drift <= 0.01, "Powered park support coverage or tool hold failed"
     restart_index = len(probe.states)
     assert probe.command("stand_up"), "Powered park could not restart on a stand-up request"
     probe.spin_until(lambda: probe.latest["state"].current_state == "ACTIVE", 5, "observe ACTIVE after park restart")
     assert probe.states[restart_index:] == ["STANDING_UP", "ACTIVE"], "Park restart ran a cold-start or fault path"
-    emit("powered_park_restart", hold_seconds=3.0, tool_drift_metres=drift, arm_efforts=efforts,
-         states=probe.states[restart_index:])
+    emit("powered_park_restart", hold_seconds=state_stamp - hold_start, peak_tool_drift_metres=peak_drift,
+         samples=samples, measured_contacts=4, arm_efforts=efforts, states=probe.states[restart_index:])
     assert probe.command("stand_down"), "Second powered stand-down failed"
     probe.spin_until(parked, 5, "observe the second PARKED state")
     assert probe.command("emergency_stop"), "Emergency stop from powered park failed"
@@ -843,7 +857,8 @@ def main():
         if not leg_only:
             skip_stand_down = args.case == "clock" or args.expect_missed_touchdown or args.coupled_drop_policy
             failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
-                                allowed_absent=("STANDING_DOWN",) if skip_stand_down else ())
+                                allowed_absent=("STANDING_DOWN",) if skip_stand_down else (),
+                                require_park=args.powered_park)
         emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
              incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
         probe.node.destroy_node()
