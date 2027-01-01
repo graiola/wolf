@@ -76,6 +76,10 @@ fi
 if [[ "${WOLF_COUPLED_ARM_HOLD:-}" == 1 ]]; then
     probe_args+=(--coupled-arm-hold)
 fi
+if [[ "${WOLF_COUPLED_DROP_POLICY:-}" == 1 ]]; then
+    probe_args+=(--coupled-drop-policy)
+    export WOLF_PROFILE_SUPPORT_SELECTION=1
+fi
 if [[ -n "${WOLF_LEGACY_PLANNER:-}" ]]; then
     probe_args+=(--require-ext)
 fi

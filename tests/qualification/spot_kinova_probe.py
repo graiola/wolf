@@ -2,7 +2,10 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
+import re
+import signal
 import subprocess
 import time
 from threading import Thread
@@ -72,7 +75,8 @@ class GazeboPoseStream:
 
 
 class Probe:
-    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot", expect_missed=False, coupled=False):
+    def __init__(self, *, leg_only=False, odom_topic="/odometry/robot", expect_missed=False, coupled=False,
+                 coupled_dropout=False):
         self.node = rclpy.create_node("wolf_lm_probe")
         self.leg_only = leg_only
         self.expect_missed = expect_missed
@@ -95,7 +99,7 @@ class Probe:
         ):
             self.node.create_subscription(msg, topic, lambda value, k=key: self.update(k, value),
                                           qos_profile_sensor_data)
-        if expect_missed and not leg_only:
+        if (expect_missed or coupled_dropout) and not leg_only:
             self.node.create_subscription(JointState, PREFIX + "/support_arm_effort_command",
                                           lambda value: self.update("commanded_efforts", value),
                                           qos_profile_sensor_data)
@@ -396,6 +400,33 @@ def check_reset(probe):
     ), "Controller retained an active session across clock reset"
 
 
+def check_coupled_dropout(probe):
+    launch_log = Path("launch.log").read_text()
+    process = re.search(r"\[wolf_planner_node-\d+\]: process started with pid \[(\d+)\]", launch_log)
+    if process is None:
+        raise RuntimeError("The coupled qualification launch did not identify a planner process")
+    pid = int(process[1])
+    command = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\x00", 1)[0].decode()
+    if Path(command).name != "wolf_planner_node":
+        raise RuntimeError("The qualification planner process is no longer available")
+    stopped_at = stamp_seconds(probe.latest["state"].header.stamp)
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        probe.spin_until(lambda: "ANOMALY" in probe.states and probe.latest["state"].current_state == "IDLE",
+                         15, "safe stop after the coupled policy stream expired")
+        probe.spin_until(lambda: "commanded_efforts" in probe.latest and all(
+            value == 0.0 for value in probe.latest["commanded_efforts"].effort), 8, "released arm effort")
+        efforts = probe.latest["commanded_efforts"]
+        assert set(efforts.name) == ARM_NAMES
+        emit("coupled_policy_dropout", state="IDLE", stopped_at=stopped_at,
+             idle_at=stamp_seconds(probe.latest["state"].header.stamp),
+             commanded_arm_efforts=dict(zip(efforts.name, efforts.effort, strict=True)))
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    spin_walltime(probe, 0.6)
+    assert probe.latest["state"].current_state == "IDLE", "Resuming the planner rearmed the stopped controller"
+
+
 def signed_forward_motion(start, orientation, end):
     x, y, z, w = orientation
     heading = (1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z))
@@ -499,6 +530,7 @@ def main():
     parser.add_argument("--leg-clock-reset", action="store_true")
     parser.add_argument("--coupled-planner", action="store_true")
     parser.add_argument("--coupled-arm-hold", action="store_true")
+    parser.add_argument("--coupled-drop-policy", action="store_true")
     parser.add_argument("--expect-missed-touchdown", action="store_true")
     parser.add_argument("--case", choices=("stationary", "walking", "restart", "clock", "unpowered-rearm", "leg-only"), required=True)
     args = parser.parse_args()
@@ -509,6 +541,8 @@ def main():
         parser.error("--coupled-planner requires the stationary or walking case")
     if args.coupled_arm_hold and not (args.coupled_planner and args.case == "walking"):
         parser.error("--coupled-arm-hold requires a coupled walking trial")
+    if args.coupled_drop_policy and not args.coupled_planner:
+        parser.error("--coupled-drop-policy requires a coupled planner trial")
     if args.walk_leg_only and (not leg_only or args.require_ext):
         parser.error("--walk-leg-only requires the leg-only WPG case")
     if args.mid_trot_stand_down and not (args.walk_leg_only or args.case == "walking"):
@@ -526,7 +560,7 @@ def main():
     failures = []
     rclpy.init()
     probe = Probe(leg_only=leg_only, odom_topic=args.odom_topic, expect_missed=args.expect_missed_touchdown,
-                  coupled=args.coupled_planner)
+                  coupled=args.coupled_planner, coupled_dropout=args.coupled_drop_policy)
     truth = GazeboPoseStream() if args.case == "walking" or args.displaced_restart else None
     try:
         if leg_only:
@@ -635,7 +669,9 @@ def main():
             emit("restart", active=True, hold_drift=drift)
             assert drift <= 0.02, "Restart did not recover stationary arm hold"
 
-        if args.case == "clock":
+        if args.coupled_drop_policy:
+            check_coupled_dropout(probe)
+        elif args.case == "clock":
             check_reset(probe)
         else:
             if args.mid_trot_stand_down:
@@ -649,8 +685,9 @@ def main():
             truth.close()
         probe.walk.publish(Twist())
         if not leg_only:
+            skip_stand_down = args.case == "clock" or args.expect_missed_touchdown or args.coupled_drop_policy
             failures = evaluate(limits, probe.state_joint_extrema, probe.incomplete_joint_samples,
-                                allowed_absent=("STANDING_DOWN",) if args.case == "clock" or args.expect_missed_touchdown else ())
+                                allowed_absent=("STANDING_DOWN",) if skip_stand_down else ())
         emit("summary", states=probe.states, state_joint_extrema=probe.state_joint_extrema,
              incomplete_joint_samples=sorted(probe.incomplete_joint_samples), limit_failures=failures)
         probe.node.destroy_node()
