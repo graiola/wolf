@@ -203,3 +203,11 @@ negative test exercise the touchdown limit away from the arm. For the
 installed controller profile, `WOLF_CONTACT_REQUIRE_MEASURED=1` forwards
 `wpg_require_measured_touchdown:=true` at Spot bringup. It requires the
 contact-observer library path as with the other contact trials.
+
+The centroidal preflight also locks all four arm joints in the full model at
+the semantic arm pose and checks the retained gravity terms and inertia block
+against the reduced model. An isolated shoulder acceleration then checks the
+fixed-base wrench demand and the floating-base and leg-effort response.
+Independent finite differences check the tool-position cost gradient and
+momentum velocity Jacobian. These are native model checks. The review
+candidate still requires a coupled planner and controller to qualify MPC.

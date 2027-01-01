@@ -1,0 +1,42 @@
+{
+  "status": "PASS",
+  "samples": 128,
+  "original_nq_nv": [
+    24,
+    22
+  ],
+  "scalar_nq_nv": [
+    22,
+    22
+  ],
+  "mass_kg": 26.138219999999993,
+  "shoulder_0_10_rad_s_linear_momentum_norm": 0.05167868911434066,
+  "shoulder_0_10_rad_s_angular_momentum_norm": 0.03229595601265388,
+  "centroidal_map_change_norm_for_0_05_rad_shoulder": 0.06293341360770925,
+  "locked_arm_dynamics": {
+    "locked_nq_nv": [
+      18,
+      18
+    ],
+    "locked_inertia_max_error": 8.881784197001252E-16,
+    "locked_gravity_max_error": 1.7763568394002505E-15,
+    "shoulder_acceleration_rad_s2": 0.7,
+    "fixed_base_linear_reaction_n": 0.36175082380038176,
+    "fixed_base_angular_reaction_generalized": 0.24130472085342144,
+    "unconstrained_base_linear_acceleration_m_s2": 0.01139894248148055,
+    "unconstrained_base_residual_wrench_max": 5.684341886080802E-14,
+    "unconstrained_leg_effort_change_norm_nm": 0.010619234863656962
+  },
+  "derivative_errors": {
+    "tool_position_cost_gradient_max_error": 4.521912358446123E-13,
+    "centroidal_momentum_velocity_jacobian_max_error": 4.440892098500626E-16
+  },
+  "max_absolute_errors": {
+    "tool_transform": 0.0,
+    "com": 0.0,
+    "centroidal_map": 0.0,
+    "mass_matrix": 0.0
+  },
+  "pinocchio_version": "3.9.0",
+  "source_urdf_sha256": "0f635c2e4d350c2640bc7a3c345c4f901b1bdd370a2bcc8f8eb621e6c3cb1b8f"
+}
