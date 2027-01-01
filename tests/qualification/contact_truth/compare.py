@@ -118,6 +118,7 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
         for foot in FEET
     }
     force_errors = {foot: [] for foot in FEET}
+    whole_body_forces = []
     covered = []
     recorded_epochs = 0
     for epoch, truth_epoch in enumerate(truth):
@@ -188,6 +189,12 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                 count["truth_no_contact"] += truth_value == 0
                 count["false_support"] += estimated and truth_value == 0
                 count["missed_support"] += not estimated and truth_value == 1
+            forces_by_source = [
+                [foot[key] for foot in sample["feet"].values()]
+                for key in ("estimated_normal_force_n", "desired_normal_force_n")
+            ]
+            if all(value is not None for source in forces_by_source for value in source):
+                whole_body_forces.append(tuple(sum(source) for source in forces_by_source))
             if previous is not None and stamp - previous["stamp_ns"] != SAMPLE_NS:
                 sample["truth_gap_before"] = True
             if aligned is not None:
@@ -218,8 +225,16 @@ def report(truth, telemetry, *, start, end, tolerance, edge_window, aligned, phy
                 "rms": math.sqrt(sum(value * value for value in error) / len(error)),
                 "max_abs": max(map(abs, error)),
             }
-    return {"tolerance_ns": tolerance, "edge_window_ns": edge_window, "epochs": covered,
-            "telemetry_epochs": {kind: len(data) for kind, data in channels.items()}, "feet": counts}
+    result = {"tolerance_ns": tolerance, "edge_window_ns": edge_window, "epochs": covered,
+              "telemetry_epochs": {kind: len(data) for kind, data in channels.items()}, "feet": counts}
+    if whole_body_forces:
+        estimated, desired = zip(*whole_body_forces)
+        size = len(whole_body_forces)
+        result["whole_body_normal_force_n"] = {
+            "samples": size, "mean_estimated": sum(estimated) / size, "mean_desired": sum(desired) / size,
+            "rms_error": math.sqrt(sum((a - b) ** 2 for a, b in whole_body_forces) / size),
+        }
+    return result
 
 
 def main():

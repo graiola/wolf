@@ -196,3 +196,10 @@ forefoot entered the recess during a nominal touchdown before counting the
 result. Add `--expect-missed` for the missed-touchdown negative test. The arm
 fault check reads the stamped effort command and distinguishes it from the
 measured joint effort while the unpowered arm coasts.
+
+Use `WOLF_CONTACT_RECESS_FOOT=rh_foot` to place the recess under the rear
+right foot and pass `--recess-foot rh_foot` to the grader. This lets the
+negative test exercise the touchdown limit away from the arm. For the
+installed controller profile, `WOLF_CONTACT_REQUIRE_MEASURED=1` forwards
+`wpg_require_measured_touchdown:=true` at Spot bringup. It requires the
+contact-observer library path as with the other contact trials.

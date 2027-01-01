@@ -7,15 +7,20 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
-def contact_test_ground(world, drop):
-    """Put a recessed tile below the left forefoot path on the flat Spot gait."""
+RECESS_BOUNDS = {
+    "lf_foot": (0.41, 0.56, 0.11, 0.39),
+    "rh_foot": (-0.20, -0.05, -0.39, -0.11),
+}
+
+
+def contact_test_ground(world, drop, foot):
+    """Put a recessed tile below the selected foot path on the flat Spot gait."""
     link = world.find("./model[@name='ground_plane']/link")
     surface = deepcopy(link.find("./collision/surface"))
     for element in list(link):
         if element.tag in {"collision", "visual"}:
             link.remove(element)
-    x0, x1 = 0.41, 0.56
-    y0, y1 = 0.11, 0.39
+    x0, x1, y0, y1 = RECESS_BOUNDS[foot]
     extent = 5.0
     tiles = {
         "before": (-extent, x0, -extent, extent, 0.0),
@@ -34,7 +39,7 @@ def contact_test_ground(world, drop):
         collision.append(deepcopy(surface))
 
 
-def prepare_world(source, output, drop=0.0):
+def prepare_world(source, output, drop=0.0, foot="lf_foot"):
     tree = ET.parse(source)
     world = tree.find("world")
     if world is None or world.find("./model[@name='ground_plane']") is None:
@@ -42,7 +47,7 @@ def prepare_world(source, output, drop=0.0):
     if not math.isfinite(drop) or not 0.0 <= drop <= 0.10:
         raise ValueError("the contact test recess must be between zero and 0.10 m")
     if drop > 0.0:
-        contact_test_ground(world, drop)
+        contact_test_ground(world, drop, foot)
     systems = (
         ("Physics", "gz-sim-physics-system"),
         ("SceneBroadcaster", "gz-sim-scene-broadcaster-system"),
@@ -69,5 +74,6 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--drop-metres", type=float, default=0.0)
+    parser.add_argument("--recess-foot", choices=RECESS_BOUNDS, default="lf_foot")
     args = parser.parse_args()
-    prepare_world(args.source, args.output, args.drop_metres)
+    prepare_world(args.source, args.output, args.drop_metres, args.recess_foot)

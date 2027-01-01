@@ -55,7 +55,7 @@ if [[ -n "${WOLF_CONTACT_TRUTH_LIB:-}" ]]; then
     export GZ_SIM_SYSTEM_PLUGIN_PATH="$plugin_dir${GZ_SIM_SYSTEM_PLUGIN_PATH:+:$GZ_SIM_SYSTEM_PLUGIN_PATH}"
     utils_share="$(ros2 pkg prefix --share wolf_description_utils)"
     python3 "$here/contact_truth/prepare_world.py" "$utils_share/worlds/empty.sdf" contact-world.sdf \
-        --drop-metres "${WOLF_CONTACT_DROP_METRES:-0}"
+        --drop-metres "${WOLF_CONTACT_DROP_METRES:-0}" --recess-foot "${WOLF_CONTACT_RECESS_FOOT:-lf_foot}"
     sha256sum "$WOLF_CONTACT_TRUTH_LIB" contact-world.sdf >> qualification-tool-digests.txt
     world_args=(world_file:="$PWD/contact-world.sdf")
     if [[ "${WOLF_CONTACT_REQUIRE_MEASURED:-}" == 1 ]]; then

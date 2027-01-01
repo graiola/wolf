@@ -6,27 +6,33 @@ from pathlib import Path
 
 if __package__:
     from .compare import rows
+    from .prepare_world import RECESS_BOUNDS
 else:
     from compare import rows
+    from prepare_world import RECESS_BOUNDS
 
 
-def over_recess(sample):
+def over_recess(sample, bounds):
     position = sample.get("physics_position_m")
-    return position is not None and 0.42 <= position[0] <= 0.55 and 0.12 <= position[1] <= 0.38
+    if position is None:
+        return False
+    x0, x1, y0, y1 = bounds
+    return x0 + 0.01 <= position[0] <= x1 - 0.01 and y0 + 0.01 <= position[1] <= y1 - 0.01
 
 
-def grade_recess(aligned, *, missed, fault_observed):
-    feet = [(row, row["feet"]["lf_foot"]) for row in aligned]
+def grade_recess(aligned, *, missed, fault_observed, target="lf_foot"):
+    feet = [(row, row["feet"][target]) for row in aligned]
+    bounds = RECESS_BOUNDS[target]
     searching = [
         row["stamp_ns"] for row, foot in feet
-        if row["state"] == "ACTIVE" and over_recess(foot) and foot["planned"] is True and
+        if row["state"] == "ACTIVE" and over_recess(foot, bounds) and foot["planned"] is True and
         foot["truth"] is False and foot["selected_support"] is False
     ]
     first_search = searching[0] if searching else None
     subsequent_touchdown = next((
         row["stamp_ns"] for row, foot in feet
         if first_search is not None and row["stamp_ns"] > first_search and
-        row["state"] == "ACTIVE" and over_recess(foot) and foot["truth"] is True and
+        row["state"] == "ACTIVE" and over_recess(foot, bounds) and foot["truth"] is True and
         foot["estimated"] is True and foot["selected_support"] is True
     ), None)
     if missed:
@@ -42,9 +48,12 @@ def main():
     parser.add_argument("aligned_trace", type=Path)
     parser.add_argument("trial", type=Path)
     parser.add_argument("--expect-missed", action="store_true")
+    parser.add_argument("--recess-foot", choices=RECESS_BOUNDS, default="lf_foot")
     args = parser.parse_args()
     fault_observed = "WPG touchdown search reached its travel limit" in (args.trial / "launch.log").read_text()
-    result = grade_recess(rows(args.aligned_trace), missed=args.expect_missed, fault_observed=fault_observed)
+    result = grade_recess(rows(args.aligned_trace), missed=args.expect_missed,
+                          fault_observed=fault_observed, target=args.recess_foot)
+    result["target_foot"] = args.recess_foot
     result["trial_exit_status"] = int((args.trial / "exit-status").read_text())
     if result["trial_exit_status"] != 0:
         result["status"] = "FAIL"
