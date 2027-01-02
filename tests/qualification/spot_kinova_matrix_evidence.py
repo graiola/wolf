@@ -4,17 +4,20 @@ import gzip
 from hashlib import file_digest
 import io
 import json
+import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 
-from contact_truth.compare import FEET, epochs, force_samples, pose_samples, report, rows, truth_samples
+from contact_truth.compare import FEET, SAMPLE_NS, epochs, force_samples, pose_samples, report, rows, truth_samples
 from contact_truth.grade_recess import grade_recess
 from contact_truth.grade_stance import grade_stance
 from contact_truth.grade_trot import grade_trot
 from contact_truth.stand_down import stand_down_report
 from spot_kinova_deadline import grade_deadline
 from spot_kinova_evidence import summary
+from spot_kinova_limits import ARM_JOINTS
 
 
 def write_json(path, value):
@@ -62,30 +65,59 @@ def walking_window(trace, leg_only):
     return walk["gazebo_start"]["sim_seconds"], walk["gazebo_end"]["sim_seconds"]
 
 
+def grade_initialization_handoff(trace, log):
+    tagged = [line for line in log.splitlines() if "[wolf_joint_position_reset_system]" in line]
+    release_lines = [line for line in tagged if "Released base and legs" in line]
+    failed = [line for line in tagged if any(message in line for message in (
+        "could not settle", "joint disappeared", "Stopping after", "Giving up",
+    ))]
+    releases = []
+    for line in release_lines:
+        match = re.search(r"Released base and legs at simulation time ([0-9.eE+-]+) s\.", line)
+        if match:
+            releases.append(float(match[1]))
+    init = next((row["sim_seconds"] for row in trace if row["event"] == "state" and row["state"] == "INIT"), None)
+    passed = (len(release_lines) == len(releases) == 1 and not failed and init is not None
+              and math.isfinite(releases[0]) and 0 <= releases[0] < init)
+    return {"status": "PASS" if passed else "FAIL", "first_controlled_init_sim_seconds": init,
+            "release_sim_seconds": releases, "release_log_lines": release_lines, "reset_errors": failed,
+            "release_to_init_seconds": init - releases[0] if passed else None}
+
+
 def grade_support_watchdog(path, event, log):
     foot = event["removed_support"]
     start, idle = (round(event[key] * 1e9) for key in ("started_at", "idle_at"))
     observed = [row for row in aligned_rows(path) if start <= row["stamp_ns"] <= idle]
     intact = False
-    first_loss = None
+    first = None
     supports = {}
-    for row in observed:
+    for index, row in enumerate(observed):
         supports = {name: row["feet"][name]["truth"] for name in FEET}
         if all(value is True for value in supports.values()):
             intact = True
-        if intact and supports[foot] is False and all(supports[name] is True for name in FEET if name != foot):
-            first_loss = row["stamp_ns"]
+        if intact and supports[foot] is False:
+            first = index
             break
+    loss = observed[first]["stamp_ns"] if first is not None else None
+    segment = observed[first:] if first is not None else []
+    expected = 1 + (idle - loss) // SAMPLE_NS if loss is not None else 0
+    compared = sum(all(row["feet"][name]["truth"] is not None for name in FEET) for row in segment)
+    isolated = sum(row["feet"][foot]["truth"] is False and
+                   all(row["feet"][name]["truth"] is True for name in FEET if name != foot) for row in segment)
+    coverage = compared / expected if expected else 0
+    observed_edge = (first is not None and first > 0 and
+                     loss - observed[first - 1]["stamp_ns"] == SAMPLE_NS and
+                     all(observed[first - 1]["feet"][name]["truth"] is True for name in FEET))
     efforts = event["commanded_arm_efforts"]
-    from spot_kinova_limits import ARM_JOINTS
-
-    passed = (foot == "lf_foot" and first_loss is not None and event["idle"] and
+    passed = (foot == "lf_foot" and observed_edge and coverage >= 0.995 and isolated == compared and event["idle"] and
               event["fresh_stance_policies"] > 0 and set(efforts) == set(ARM_JOINTS) and
               all(value == 0.0 for value in efforts.values()) and
               f"Coupled MPC lost scheduled support at {foot}" in log)
     return {"status": "PASS" if passed else "FAIL", "physical_support_at_loss": supports,
-            "physical_support_loss_sim_seconds": first_loss / 1e9 if first_loss is not None else None,
-            "physical_support_loss_to_idle_ms": (idle - first_loss) / 1e6 if first_loss is not None else None}
+            "expected_heartbeats": expected, "compared_heartbeats": compared, "isolated_heartbeats": isolated,
+            "physical_support_coverage": coverage, "continuously_observed_loss_edge": observed_edge,
+            "physical_support_loss_sim_seconds": loss / 1e9 if loss is not None else None,
+            "physical_support_loss_to_idle_ms": (idle - loss) / 1e6 if loss is not None else None}
 
 
 def collect(directory, image_id, *, coupled, legacy, env, case, contact):
@@ -101,6 +133,8 @@ def collect(directory, image_id, *, coupled, legacy, env, case, contact):
         grades[name] = result
         write_json(directory / f"{name}-grade.json", result)
 
+    if coupled:
+        check("initialization-handoff", lambda: grade_initialization_handoff(trace, log))
     if coupled or legacy:
         check("mpc-deadline", lambda: grade_deadline(
             directory / "mpc-solve-timing.csv", trace, evidence.get("mpc_timing", [])))
