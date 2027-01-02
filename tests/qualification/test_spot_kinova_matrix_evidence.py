@@ -7,12 +7,31 @@ import tempfile
 import unittest
 
 from contact_truth.compare import FEET, SAMPLE_NS
+from run_spot_kinova_matrix import grading_directory
 from spot_kinova_limits import ARM_JOINTS
 from spot_kinova_matrix_evidence import grade_initialization_handoff, grade_support_watchdog
 
 
 RELEASE = "[wolf_joint_position_reset_system] Released base and legs at simulation time 0.920 s."
 INIT = [{"event": "state", "state": "INIT", "sim_seconds": 5.965}]
+
+
+class GradingDirectoryTest(unittest.TestCase):
+    def test_reports_are_written_outside_the_recording(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            recording = root / "trial"
+            recording.mkdir()
+            trace = recording / "trace.jsonl"
+            trace.write_text("{}\n")
+            recording.chmod(0o555)
+            try:
+                grades = grading_directory(recording, root / "replay")
+                self.assertEqual((grades / "trace.jsonl").read_text(), trace.read_text())
+                (grades / "initialization-handoff-grade.json").write_text("{}\n")
+                self.assertFalse((recording / "initialization-handoff-grade.json").exists())
+            finally:
+                recording.chmod(0o755)
 
 
 class HandoffGradeTest(unittest.TestCase):

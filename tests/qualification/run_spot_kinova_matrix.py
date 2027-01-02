@@ -186,9 +186,28 @@ def execute(args, scenario, output, image, revision):
             "finished_utc": datetime.now(timezone.utc).isoformat(), "container_exit_status": status}
 
 
-def score(scenario, output, image, revision, components):
-    directory = output / scenario.name
-    verify_receipt(directory / "source-revisions.json", revision, components)
+def grading_directory(recording, output):
+    # Gazebo runs as root in the app image. Keep the recordings read-only to
+    # the host grader and write reports under a host-owned directory.
+    directory = output / "grades" / recording.name
+    directory.mkdir(parents=True)
+    inputs = (
+        "source-revisions.json", "exit-status", "launch.log", "trace.jsonl",
+        "coupled-policy.cdr", "qualification-tool-digests.txt", "mpc-solve-timing.csv",
+        "spot-kinova.urdf", "spot-kinova.srdf", "contact-truth.jsonl", "contact-estimates.jsonl",
+        "contact-physics-force.jsonl", "contact-physics-pose.jsonl", "spot-leg-controller-params.ros2.yaml",
+    )
+    for name in inputs:
+        source = recording / name
+        if source.is_file():
+            (directory / name).symlink_to(source.resolve())
+    return directory
+
+
+def score(scenario, output, image, revision, components, *, recordings=None):
+    recording = (recordings or output) / scenario.name
+    verify_receipt(recording / "source-revisions.json", revision, components)
+    directory = grading_directory(recording, output)
     return collect(directory, image, coupled=scenario.group == "coupled", legacy=scenario.group == "legacy",
                    env=scenario.env, case=scenario.case, contact=scenario.contact)
 
@@ -274,7 +293,7 @@ def main():
         for scenario, run in runs:
             if scenario.sweep and "evidence" in run:
                 print(f"{scenario.name} mesh sweep", flush=True)
-                directory = output / scenario.name
+                directory = output / "grades" / scenario.name
                 collision = sweep_collision(directory, output / "collision-packages")
                 run["evidence"]["gates"]["collision"] = collision
                 run["mesh_sweep_status"] = collision["status"]

@@ -356,6 +356,8 @@ fixture derived from the exact installed YAML with only swing frequency and
 height set to 3 Hz and 60 mm. The runtime and default launch configuration
 come from the selected image.
 
+The grader writes reports under `grades/<scenario>`, separate from
+the raw recordings written by the container.
 The matrix archives raw scenario traces, exact command arguments, solver
 timing, full-mesh checks and aligned contact reports. It reports both 100 ms
 and 150 ms edge-pairing results while enforcing the quarter-swing threshold.
