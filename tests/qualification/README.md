@@ -339,6 +339,12 @@ python3 tests/qualification/run_spot_kinova_matrix.py wolf-app:jazzy \
   /absolute/path/to/new-evidence --cpus 0-15 --domain 194
 ```
 
+Use `--revision WOLF_COMMIT` when the image already exists and the
+qualification checkout is a test-only descendant of that commit. The runner
+checks ancestry and permits differences only under `tests/qualification/`.
+The campaign records both SHAs and independently checks the image receipt
+against the installed revision and its full component tuple.
+
 The runner resolves the image to its ID, verifies the full installed source
 tuple and runtime closure, and builds the test-only contact observer inside
 that image. It runs both coupled planners through stationary tracking and
@@ -360,6 +366,8 @@ an explicit test SIGSTOP are listed with all raw overruns and counted
 separately. Start-to-start intervals are reported separately from solve times.
 
 Inspect `verdict.json` for the campaign outcome and `results.jsonl` for all
-individual gates. A failed or unexecuted scenario leaves the matrix open.
+individual gates. The contact and timing grades appear after each run.
+Mesh sweeps follow the simulations so their CPU use stays out of MPC timing.
+A failed or unexecuted scenario leaves the matrix open.
 `--group coupled`, `--group wpg` or `--group legacy` runs a focused
 diagnostic and records that it is a partial matrix.

@@ -88,7 +88,7 @@ def grade_support_watchdog(path, event, log):
             "physical_support_loss_to_idle_ms": (idle - first_loss) / 1e6 if first_loss is not None else None}
 
 
-def collect(directory, image_id, *, coupled, legacy, env, sweep, collision_packages, case, contact):
+def collect(directory, image_id, *, coupled, legacy, env, case, contact):
     evidence = summary(directory, image_id, None)
     trace = rows(directory / "trace.jsonl")
     log = (directory / "launch.log").read_text()
@@ -158,17 +158,6 @@ def collect(directory, image_id, *, coupled, legacy, env, sweep, collision_packa
                     return stand_down_report(aligned_rows(path))
                 check("mid-trot-stand-down", down_grade)
 
-    if sweep:
-        def collision_grade():
-            result = subprocess.run(
-                [sys.executable, Path(__file__).with_name("spot_kinova_collision.py"),
-                 "--urdf", directory / "spot-kinova.urdf", "--trace", directory / "trace.jsonl",
-                 "--package-dir", collision_packages, "--sweep"], capture_output=True, text=True,
-            )
-            if result.stderr:
-                (directory / "collision.log").write_text(result.stderr)
-            return json.loads(result.stdout)
-        check("collision", collision_grade)
 
     inputs = ("coupled-policy.cdr", "qualification-tool-digests.txt", "mpc-solve-timing.csv", "spot-kinova.urdf",
               "spot-kinova.srdf", "contact-truth.jsonl", "contact-estimates.jsonl", "contact-physics-force.jsonl",
@@ -178,3 +167,21 @@ def collect(directory, image_id, *, coupled, legacy, env, sweep, collision_packa
             evidence["sha256"][path.name] = sha256sum(path)
     evidence["gates"] = grades
     return evidence
+
+
+def sweep_collision(directory, collision_packages):
+    result = subprocess.run(
+        [sys.executable, Path(__file__).with_name("spot_kinova_collision.py"),
+         "--urdf", directory / "spot-kinova.urdf", "--trace", directory / "trace.jsonl",
+         "--package-dir", collision_packages, "--sweep"], capture_output=True, text=True,
+    )
+    if result.stderr:
+        (directory / "collision.log").write_text(result.stderr)
+    try:
+        grade = json.loads(result.stdout)
+    except ValueError as error:
+        grade = {"status": "FAIL", "error": str(error)}
+    if result.returncode:
+        grade["status"] = "FAIL"
+    write_json(directory / "collision-grade.json", grade)
+    return grade

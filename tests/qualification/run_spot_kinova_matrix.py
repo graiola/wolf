@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from spot_kinova_matrix_evidence import collect, sha256sum, write_json
+from spot_kinova_matrix_evidence import collect, sha256sum, sweep_collision, write_json
 
 
 HERE = Path(__file__).resolve().parent
@@ -90,6 +90,18 @@ def git(*args):
     return subprocess.check_output(["git", "-C", REPO, *args], text=True).strip()
 
 
+def runtime_revision(requested, harness):
+    if requested is None:
+        return harness
+    runtime = git("rev-parse", "--verify", "--end-of-options", f"{requested}^{{commit}}")
+    if subprocess.run(["git", "-C", REPO, "merge-base", "--is-ancestor", runtime, harness]).returncode != 0:
+        raise ValueError("The installed revision must be an ancestor of the current harness")
+    changed = git("diff", "--name-only", "--no-renames", runtime, harness).splitlines()
+    if any(not name.startswith("tests/qualification/") for name in changed):
+        raise ValueError("The qualification harness differs from the runtime outside tests/qualification/")
+    return runtime
+
+
 def installed_receipt(revision):
     return {
         name: obj
@@ -142,7 +154,7 @@ cp "$(ros2 pkg prefix --share spot_description)/params/spot_params.ros2.yaml" /e
     verify_receipt(output / "image-source-revisions.json", revision, components)
     original = (output / "spot-installed.yaml").read_text()
     for name, value in (("default_swing_frequency", "3.0"), ("default_step_height", "0.06")):
-        original, count = re.subn(rf"^(\s*{name}:\s*)[^\n#]+", lambda match: match[1] + value,
+        original, count = re.subn(rf"^(\s*{name}:\s*)[^\s#]+", lambda match: match[1] + value,
                                   original, flags=re.MULTILINE)
         if count != 1:
             raise ValueError(f"Expected exactly one installed Spot parameter {name}")
@@ -178,8 +190,7 @@ def score(scenario, output, image, revision, components):
     directory = output / scenario.name
     verify_receipt(directory / "source-revisions.json", revision, components)
     return collect(directory, image, coupled=scenario.group == "coupled", legacy=scenario.group == "legacy",
-                   env=scenario.env, sweep=scenario.sweep, collision_packages=output / "collision-packages",
-                   case=scenario.case, contact=scenario.contact)
+                   env=scenario.env, case=scenario.case, contact=scenario.contact)
 
 
 def main():
@@ -188,21 +199,27 @@ def main():
     parser.add_argument("output", type=Path, help="new host directory for trial inputs, traces and results")
     parser.add_argument("--cpus", required=True, help="isolated performance-core set for all timing scenarios")
     parser.add_argument("--domain", required=True, type=int, help="ROS domain reserved for this serial campaign")
+    parser.add_argument("--revision", help="installed WoLF commit when the clean harness is a test-only descendant")
     parser.add_argument("--group", choices=("all", "coupled", "legacy", "wpg"), default="all")
     args = parser.parse_args()
     if not 0 <= args.domain <= 232:
         parser.error("--domain must be in [0, 232]")
     if git("status", "--porcelain"):
         parser.error("run qualification from a clean integrated checkout")
-    revision = git("rev-parse", "HEAD")
+    harness = git("rev-parse", "HEAD")
+    try:
+        revision = runtime_revision(args.revision, harness)
+    except (ValueError, subprocess.SubprocessError) as error:
+        parser.error(str(error))
     components = installed_receipt(revision)
     image = subprocess.check_output(["docker", "image", "inspect", "--format", "{{.Id}}", args.image],
                                     text=True).strip()
     output = args.output.resolve()
     output.mkdir()
     selected = [s for s in scenarios() if args.group == "all" or s.group == args.group]
-    campaign = {"revision": revision, "image_id": image, "components": components, "cpus": args.cpus,
-                "domain": args.domain, "selected_group": args.group, "scenarios": [s.name for s in selected]}
+    campaign = {"revision": revision, "harness_revision": harness, "image_id": image, "components": components,
+                "cpus": args.cpus, "domain": args.domain, "selected_group": args.group,
+                "scenarios": [s.name for s in selected]}
     write_json(output / "campaign.json", campaign)
     if any(s.sweep for s in selected):
         subprocess.run([sys.executable, "-c", "import numpy, pinocchio"], check=True)
@@ -220,23 +237,34 @@ def main():
                    "error": "The stationary trial did not produce its prior process policy"}
         else:
             run = execute(args, scenario, output, image, revision)
+        if "container_exit_status" in run:
+            try:
+                run["evidence"] = score(scenario, output, image, revision, components)
+            except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+                run["error"] = str(error) or type(error).__name__
+            evidence = run.get("evidence", {})
+            passed = (run["container_exit_status"] == evidence.get("exit_status") == 0 and
+                      not evidence["limit_failures"] and
+                      all(gate["status"] == "PASS" for gate in evidence["gates"].values()))
+            run["status"] = "PASS" if passed else "FAIL"
         runs.append((scenario, run))
         write_json(output / f"{scenario.name}-execution.json", run)
-        print(f"{scenario.name} simulation {run.get('container_exit_status', run.get('status'))}", flush=True)
+        pending = " (mesh sweep pending)" if run["status"] == "PASS" and scenario.sweep else ""
+        failing = [name for name, result in run.get("evidence", {}).get("gates", {}).items()
+                   if result["status"] != "PASS"]
+        reason = ": " + ", ".join(failing) if failing else ""
+        print(f"{scenario.name} {run['status']}{pending}{reason}", flush=True)
 
     outcomes = {}
     with (output / "results.jsonl").open("x") as stream:
         for scenario, run in runs:
-            if "container_exit_status" in run:
-                try:
-                    run["evidence"] = score(scenario, output, image, revision, components)
-                except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
-                    run["error"] = str(error) or type(error).__name__
-                evidence = run.get("evidence", {})
-                passed = (run["container_exit_status"] == evidence.get("exit_status") == 0 and
-                          not evidence["limit_failures"] and
-                          all(gate["status"] == "PASS" for gate in evidence["gates"].values()))
-                run["status"] = "PASS" if passed else "FAIL"
+            if scenario.sweep and "evidence" in run:
+                print(f"{scenario.name} mesh sweep", flush=True)
+                directory = output / scenario.name
+                collision = sweep_collision(directory, output / "collision-packages")
+                run["evidence"]["gates"]["collision"] = collision
+                if collision["status"] != "PASS":
+                    run["status"] = "FAIL"
             outcomes[scenario.name] = run["status"]
             print(f"{scenario.name} {run['status']}", flush=True)
             print(json.dumps(run, separators=(",", ":"), allow_nan=False), file=stream, flush=True)
