@@ -120,6 +120,40 @@ def grade_support_watchdog(path, event, log):
             "physical_support_loss_to_idle_ms": (idle - loss) / 1e6 if loss is not None else None}
 
 
+def grade_park_hold(directory, trace):
+    parked = next(row["sim_seconds"] for row in trace if row["event"] == "state" and row["state"] == "PARKED")
+    comparison, path = contact_report(directory, "park-hold", start=parked + 0.5, end=parked + 3.5)
+    grade = grade_stance(comparison)
+    sample_states = [row["state"] for row in aligned_rows(path)]
+    grade["parked_samples"] = sample_states.count("PARKED")
+    if (grade["parked_samples"] / grade["expected_heartbeats"] < 0.995 or
+        any(state not in {None, "PARKED"} for state in sample_states)):
+        grade["status"] = "FAIL"
+    return grade
+
+
+def grade_park_fault(path, trace):
+    down = next(row["sim_seconds"] for row in trace if row["event"] == "state" and row["state"] == "STANDING_DOWN")
+    idle = next(row["sim_seconds"] for row in trace if
+                row["event"] == "state" and row["state"] == "IDLE" and row["sim_seconds"] > down)
+    start_ns = round((down + 9.75) * 1e9)  # The existing probe lifts the body after 9.8 s.
+    idle_ns = round(idle * 1e9)
+    supported = None
+    unloaded = None
+    for row in aligned_rows(path):
+        tick = row["stamp_ns"]
+        if not start_ns <= tick <= idle_ns:
+            continue
+        truth = [row["feet"][foot]["truth"] for foot in FEET]
+        if all(value is True for value in truth):
+            supported = tick
+        elif supported is not None and all(value is False for value in truth):
+            unloaded = tick
+            break
+    return {"status": "PASS" if unloaded is not None else "FAIL",
+            "last_four_contact_ns": supported, "first_zero_contact_ns": unloaded, "idle_ns": idle_ns}
+
+
 def collect(directory, image_id, *, coupled, legacy, env, case, contact):
     evidence = summary(directory, image_id, None)
     trace = rows(directory / "trace.jsonl")
@@ -167,6 +201,10 @@ def collect(directory, image_id, *, coupled, legacy, env, case, contact):
                 return result
             check("touchdown-recovery", recess_grade)
         elif aligned is not None:
+            if env.get("WOLF_POWERED_PARK_TRANSITION_FAULT") == "1":
+                check("park-fault-physical-support", lambda: grade_park_fault(aligned, trace))
+            elif env.get("WOLF_POWERED_PARK") == "1":
+                check("park-physical-hold", lambda: grade_park_hold(directory, trace))
             if not coupled and (
                 case in {"stationary", "walking", "leg-only"} and
                 env.get("WOLF_POWERED_PARK") != "1" and env.get("WOLF_CONTACT_LEG_CLOCK_RESET") != "1"

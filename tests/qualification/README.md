@@ -359,8 +359,10 @@ come from the selected image.
 The matrix archives raw scenario traces, exact command arguments, solver
 timing, full-mesh checks and aligned contact reports. It reports both 100 ms
 and 150 ms edge-pairing results while enforcing the quarter-swing threshold.
-It separately checks supported stand-down, physical watchdog isolation, and
-the deadlines for all planner-enabled trials. Timing requires a complete
+It separately checks supported stand-down, physical watchdog isolation,
+and the Gazebo contact evidence for the powered hold and injected park fault.
+Every coupled run checks that Gazebo releases the base and legs before
+controlled INIT. All planner-enabled trials are scored for deadlines. Timing requires a complete
 per-update trace and zero ordinary solves beyond 10 ms. Solves intersecting
 an explicit test SIGSTOP are listed with all raw overruns and counted
 separately. Start-to-start intervals are reported separately from solve times.

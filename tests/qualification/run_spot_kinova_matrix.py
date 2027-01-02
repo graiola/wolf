@@ -219,11 +219,23 @@ def main():
     selected = [s for s in scenarios() if args.group == "all" or s.group == args.group]
     campaign = {"revision": revision, "harness_revision": harness, "image_id": image, "components": components,
                 "cpus": args.cpus, "domain": args.domain, "selected_group": args.group,
-                "scenarios": [s.name for s in selected]}
+                "full_matrix": args.group == "all", "scenarios": [s.name for s in selected]}
     write_json(output / "campaign.json", campaign)
+    def preflight_failed(status, error):
+        write_json(output / "verdict.json", {**campaign, "status": status, "preflight_error": str(error),
+                                            "outcomes": {scenario.name: "NOT_RUN" for scenario in selected}})
+        print(f"Preflight {status} ({error})", file=sys.stderr)
+        return 2
+
     if any(s.sweep for s in selected):
-        subprocess.run([sys.executable, "-c", "import numpy, pinocchio"], check=True)
-    preflight(args, output, image, revision, components)
+        try:
+            subprocess.run([sys.executable, "-c", "import numpy, pinocchio"], check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            return preflight_failed("BLOCKED", error)
+    try:
+        preflight(args, output, image, revision, components)
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as error:
+        return preflight_failed("FAIL", error)
     write_json(output / "fixture-digests.json", {
         name: sha256sum(output / name) for name in (
             "observer/libwolf_qualification_contact_truth.so", "spot-installed.yaml", "spot-reduced-gait.yaml")
@@ -247,6 +259,8 @@ def main():
                       not evidence["limit_failures"] and
                       all(gate["status"] == "PASS" for gate in evidence["gates"].values()))
             run["status"] = "PASS" if passed else "FAIL"
+        if scenario.sweep:
+            run["mesh_sweep_status"] = "NOT_RUN"
         runs.append((scenario, run))
         write_json(output / f"{scenario.name}-execution.json", run)
         pending = " (mesh sweep pending)" if run["status"] == "PASS" and scenario.sweep else ""
@@ -263,14 +277,14 @@ def main():
                 directory = output / scenario.name
                 collision = sweep_collision(directory, output / "collision-packages")
                 run["evidence"]["gates"]["collision"] = collision
+                run["mesh_sweep_status"] = collision["status"]
                 if collision["status"] != "PASS":
                     run["status"] = "FAIL"
             outcomes[scenario.name] = run["status"]
             print(f"{scenario.name} {run['status']}", flush=True)
             print(json.dumps(run, separators=(",", ":"), allow_nan=False), file=stream, flush=True)
     passed = all(value == "PASS" for value in outcomes.values())
-    write_json(output / "verdict.json", {**campaign, "status": "PASS" if passed else "FAIL",
-                                        "full_matrix": args.group == "all", "outcomes": outcomes})
+    write_json(output / "verdict.json", {**campaign, "status": "PASS" if passed else "FAIL", "outcomes": outcomes})
     return 0 if passed else 1
 
 
