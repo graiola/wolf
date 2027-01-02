@@ -464,6 +464,7 @@ def check_coupled_dropout(probe, replay_path=None):
     stopped_at = stamp_seconds(probe.latest["state"].header.stamp)
     stopped_wall = time.monotonic()
     log_start = len(Path("launch.log").read_bytes())
+    emit("planner_pause_wall", monotonic_ns=time.monotonic_ns())
     os.kill(pid, signal.SIGSTOP)
     try:
         deadline = stopped_wall + 2.0
@@ -511,6 +512,7 @@ def check_coupled_dropout(probe, replay_path=None):
              commanded_arm_efforts=dict(zip(efforts.name, efforts.effort, strict=True)))
     finally:
         os.kill(pid, signal.SIGCONT)
+        emit("planner_resume_wall", monotonic_ns=time.monotonic_ns())
     spin_walltime(probe, 0.6)
     assert probe.latest["state"].current_state == "IDLE", "Resuming the planner rearmed the stopped controller"
 
@@ -534,6 +536,7 @@ def check_coupled_support_removal(probe):
         samples += 1
 
     pid = planner_process_id()
+    emit("planner_pause_wall", monotonic_ns=time.monotonic_ns())
     os.kill(pid, signal.SIGSTOP)
     timer = probe.node.create_timer(0.02, keep_stance_policy)
     try:
@@ -563,6 +566,7 @@ def check_coupled_support_removal(probe):
     finally:
         probe.node.destroy_timer(timer)
         os.kill(pid, signal.SIGCONT)
+        emit("planner_resume_wall", monotonic_ns=time.monotonic_ns())
     spin_walltime(probe, 0.5)
     assert probe.latest["state"].current_state == "IDLE", "Resuming the planner rearmed the stopped controller"
 

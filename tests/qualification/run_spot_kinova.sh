@@ -41,6 +41,9 @@ PYREVISION
 fi
 mkdir -- "$2"
 cd -- "$2"
+if [[ "${WOLF_MPC_PROFILE_TIMING:-}" == 1 ]]; then
+    export WOLF_MPC_TIMING_TRACE="$PWD/mpc-solve-timing.csv"
+fi
 
 cp /usr/share/wolf/source-revisions.json .
 (cd "$here" && sha256sum run_spot_kinova.sh spot_kinova_probe.py spot_kinova_limits.py) > qualification-tool-digests.txt

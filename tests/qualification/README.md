@@ -325,3 +325,41 @@ The optional URDF registers two coupled tests. One checks the physical model,
 joint order, momentum and inverse dynamics. The other solves the default and
 adaptive problems, checks derivatives and validates the resulting horizons.
 The same invocation runs the legacy planner checks.
+
+## Installed qualification matrix
+
+From a clean integrated checkout with its pinned `setup` submodule initialized,
+run the full serial Gazebo matrix on the installed paired application image.
+Reserve the host and ROS domain for the campaign. Use an isolated set of
+performance cores for comparable solver measurements. The host Python must
+include NumPy and Pinocchio with collision support to check swept meshes.
+
+```bash
+python3 tests/qualification/run_spot_kinova_matrix.py wolf-app:jazzy \
+  /absolute/path/to/new-evidence --cpus 0-15 --domain 194
+```
+
+The runner resolves the image to its ID, verifies the full installed source
+tuple and runtime closure, and builds the test-only contact observer inside
+that image. It runs both coupled planners through stationary tracking and
+cancellation, fixed-target and moving-target walking, process restart with
+invalid policy replay, clock interruption and isolated support loss. It also
+runs the measured-contact WPG cases, powered park and fault injection, and
+all six legacy robot/planner combinations. Reduced-gait Spot trials use a
+fixture derived from the exact installed YAML with only swing frequency and
+height set to 3 Hz and 60 mm. The runtime and default launch configuration
+come from the selected image.
+
+The matrix archives raw scenario traces, exact command arguments, solver
+timing, full-mesh checks and aligned contact reports. It reports both 100 ms
+and 150 ms edge-pairing results while enforcing the quarter-swing threshold.
+It separately checks supported stand-down, physical watchdog isolation, and
+the deadlines for all planner-enabled trials. Timing requires a complete
+per-update trace and zero ordinary solves beyond 10 ms. Solves intersecting
+an explicit test SIGSTOP are listed with all raw overruns and counted
+separately. Start-to-start intervals are reported separately from solve times.
+
+Inspect `verdict.json` for the campaign outcome and `results.jsonl` for all
+individual gates. A failed or unexecuted scenario leaves the matrix open.
+`--group coupled`, `--group wpg` or `--group legacy` runs a focused
+diagnostic and records that it is a partial matrix.
