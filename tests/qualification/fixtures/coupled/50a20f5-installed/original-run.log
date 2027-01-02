@@ -1,0 +1,46 @@
+coupled-default-stationary FAIL
+coupled-default-held FAIL
+coupled-default-moving FAIL
+coupled-default-process-restart FAIL
+coupled-default-clock FAIL
+coupled-default-support-loss FAIL
+coupled-adaptive-stationary FAIL
+coupled-adaptive-held FAIL
+coupled-adaptive-moving FAIL
+coupled-adaptive-process-restart FAIL
+coupled-adaptive-clock FAIL
+coupled-adaptive-support-loss FAIL
+wpg-arm-stationary FAIL: contact-collection
+wpg-arm-walking FAIL: contact-collection
+wpg-arm-walking-repeat FAIL: contact-collection
+wpg-arm-shallow FAIL: contact-collection
+wpg-arm-missed FAIL: contact-collection
+wpg-arm-restart FAIL: contact-collection
+wpg-arm-clock FAIL: contact-collection
+wpg-arm-unpowered-rearm FAIL: contact-collection
+wpg-arm-park FAIL: contact-collection
+wpg-arm-park-fault FAIL: contact-collection
+wpg-leg-walking FAIL: contact-collection
+wpg-leg-shallow FAIL: contact-collection
+wpg-leg-missed FAIL: contact-collection
+wpg-leg-restart FAIL: contact-collection
+wpg-leg-clock FAIL: contact-collection
+legacy-spot-default FAIL
+legacy-spot-adaptive FAIL
+legacy-go1-default FAIL
+legacy-go1-adaptive FAIL
+legacy-vision60-default FAIL
+legacy-vision60-adaptive FAIL
+coupled-default-stationary FAIL
+coupled-default-held FAIL
+coupled-default-moving FAIL
+coupled-default-process-restart FAIL
+coupled-default-clock FAIL
+coupled-default-support-loss FAIL
+coupled-adaptive-stationary FAIL
+coupled-adaptive-held FAIL
+coupled-adaptive-moving FAIL
+coupled-adaptive-process-restart FAIL
+coupled-adaptive-clock FAIL
+coupled-adaptive-support-loss FAIL
+wpg-arm-stationary mesh sweep
